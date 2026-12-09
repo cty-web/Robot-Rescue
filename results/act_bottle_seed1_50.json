@@ -1,0 +1,313 @@
+{
+  "task": "adjust_bottle",
+  "success": [
+    1,
+    2,
+    3,
+    4,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    13,
+    14,
+    15,
+    16,
+    18,
+    19,
+    21,
+    23,
+    26,
+    27,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    37,
+    38,
+    39,
+    40,
+    42,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50
+  ],
+  "failure": [],
+  "initialization_unstable": [
+    5,
+    12,
+    17,
+    20,
+    22,
+    24,
+    25,
+    28,
+    29,
+    36,
+    41,
+    43
+  ],
+  "other_errors": [],
+  "missing_results": [],
+  "missing_videos": [],
+  "results": {
+    "1": {
+      "status": "success",
+      "action_count": 120,
+      "error": null
+    },
+    "2": {
+      "status": "success",
+      "action_count": 128,
+      "error": null
+    },
+    "3": {
+      "status": "success",
+      "action_count": 117,
+      "error": null
+    },
+    "4": {
+      "status": "success",
+      "action_count": 116,
+      "error": null
+    },
+    "5": {
+      "status": "initialization_unstable",
+      "action_count": 0,
+      "error": "UnStableError: Objects is unstable in seed(5), unstable objects: 001_bottle"
+    },
+    "6": {
+      "status": "success",
+      "action_count": 124,
+      "error": null
+    },
+    "7": {
+      "status": "success",
+      "action_count": 117,
+      "error": null
+    },
+    "8": {
+      "status": "success",
+      "action_count": 103,
+      "error": null
+    },
+    "9": {
+      "status": "success",
+      "action_count": 121,
+      "error": null
+    },
+    "10": {
+      "status": "success",
+      "action_count": 118,
+      "error": null
+    },
+    "11": {
+      "status": "success",
+      "action_count": 119,
+      "error": null
+    },
+    "12": {
+      "status": "initialization_unstable",
+      "action_count": 0,
+      "error": "UnStableError: Objects is unstable in seed(12), unstable objects: 001_bottle"
+    },
+    "13": {
+      "status": "success",
+      "action_count": 123,
+      "error": null
+    },
+    "14": {
+      "status": "success",
+      "action_count": 121,
+      "error": null
+    },
+    "15": {
+      "status": "success",
+      "action_count": 115,
+      "error": null
+    },
+    "16": {
+      "status": "success",
+      "action_count": 123,
+      "error": null
+    },
+    "17": {
+      "status": "initialization_unstable",
+      "action_count": 0,
+      "error": "UnStableError: Objects is unstable in seed(17), unstable objects: 001_bottle"
+    },
+    "18": {
+      "status": "success",
+      "action_count": 118,
+      "error": null
+    },
+    "19": {
+      "status": "success",
+      "action_count": 117,
+      "error": null
+    },
+    "20": {
+      "status": "initialization_unstable",
+      "action_count": 0,
+      "error": "UnStableError: Objects is unstable in seed(20), unstable objects: 001_bottle"
+    },
+    "21": {
+      "status": "success",
+      "action_count": 111,
+      "error": null
+    },
+    "22": {
+      "status": "initialization_unstable",
+      "action_count": 0,
+      "error": "UnStableError: Objects is unstable in seed(22), unstable objects: 001_bottle"
+    },
+    "23": {
+      "status": "success",
+      "action_count": 128,
+      "error": null
+    },
+    "24": {
+      "status": "initialization_unstable",
+      "action_count": 0,
+      "error": "UnStableError: Objects is unstable in seed(24), unstable objects: 001_bottle"
+    },
+    "25": {
+      "status": "initialization_unstable",
+      "action_count": 0,
+      "error": "UnStableError: Objects is unstable in seed(25), unstable objects: 001_bottle"
+    },
+    "26": {
+      "status": "success",
+      "action_count": 121,
+      "error": null
+    },
+    "27": {
+      "status": "success",
+      "action_count": 119,
+      "error": null
+    },
+    "28": {
+      "status": "initialization_unstable",
+      "action_count": 0,
+      "error": "UnStableError: Objects is unstable in seed(28), unstable objects: 001_bottle"
+    },
+    "29": {
+      "status": "initialization_unstable",
+      "action_count": 0,
+      "error": "UnStableError: Objects is unstable in seed(29), unstable objects: 001_bottle"
+    },
+    "30": {
+      "status": "success",
+      "action_count": 117,
+      "error": null
+    },
+    "31": {
+      "status": "success",
+      "action_count": 116,
+      "error": null
+    },
+    "32": {
+      "status": "success",
+      "action_count": 120,
+      "error": null
+    },
+    "33": {
+      "status": "success",
+      "action_count": 111,
+      "error": null
+    },
+    "34": {
+      "status": "success",
+      "action_count": 117,
+      "error": null
+    },
+    "35": {
+      "status": "success",
+      "action_count": 120,
+      "error": null
+    },
+    "36": {
+      "status": "initialization_unstable",
+      "action_count": 0,
+      "error": "UnStableError: Objects is unstable in seed(36), unstable objects: 001_bottle"
+    },
+    "37": {
+      "status": "success",
+      "action_count": 121,
+      "error": null
+    },
+    "38": {
+      "status": "success",
+      "action_count": 107,
+      "error": null
+    },
+    "39": {
+      "status": "success",
+      "action_count": 126,
+      "error": null
+    },
+    "40": {
+      "status": "success",
+      "action_count": 124,
+      "error": null
+    },
+    "41": {
+      "status": "initialization_unstable",
+      "action_count": 0,
+      "error": "UnStableError: Objects is unstable in seed(41), unstable objects: 001_bottle"
+    },
+    "42": {
+      "status": "success",
+      "action_count": 120,
+      "error": null
+    },
+    "43": {
+      "status": "initialization_unstable",
+      "action_count": 0,
+      "error": "UnStableError: Objects is unstable in seed(43), unstable objects: 001_bottle"
+    },
+    "44": {
+      "status": "success",
+      "action_count": 112,
+      "error": null
+    },
+    "45": {
+      "status": "success",
+      "action_count": 123,
+      "error": null
+    },
+    "46": {
+      "status": "success",
+      "action_count": 124,
+      "error": null
+    },
+    "47": {
+      "status": "success",
+      "action_count": 120,
+      "error": null
+    },
+    "48": {
+      "status": "success",
+      "action_count": 114,
+      "error": null
+    },
+    "49": {
+      "status": "success",
+      "action_count": 121,
+      "error": null
+    },
+    "50": {
+      "status": "success",
+      "action_count": 115,
+      "error": null
+    }
+  }
+}
