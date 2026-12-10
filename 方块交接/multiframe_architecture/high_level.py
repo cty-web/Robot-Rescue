@@ -3,9 +3,13 @@
 import base64
 import json
 import os
+import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from model_api import OpenAICompatibleClient
 
 
 SYSTEM = """你是双臂方块交接任务的高层视觉监测器。你只接收按时间先后排列的 RGB 帧、
@@ -93,10 +97,14 @@ success，应按可见证据给出 recover（及相应动作）或 failed。动�
 
 class DeepSeekMonitor:
     def __init__(self, api_key=None, model='deepseek-flash', max_tokens=1000, timeout=90,
-                 uncertain_log_only=False):
+                 uncertain_log_only=False, client=None):
         self.api_key = api_key or os.environ.get('DEEPSEEK_API_KEY')
-        if not self.api_key:
+        if client is None and not self.api_key:
             raise ValueError('Set DEEPSEEK_API_KEY before running')
+        self.client = client or OpenAICompatibleClient(
+            'https://api.deepseek.com/chat/completions', model, self.api_key,
+            timeout=timeout, max_tokens=max_tokens, json_mode=True,
+            extra_body={'temperature': 0, 'thinking': {'type': 'disabled'}})
         self.model = model
         self.max_tokens = max_tokens
         self.timeout = timeout
@@ -120,28 +128,12 @@ class DeepSeekMonitor:
                 {'type': 'text', 'text': f'第 {index} 帧：{role}'},
                 {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + data}},
             ])
-        body = {
-            'model': self.model, 'temperature': 0,
-            'thinking': {'type': 'disabled'}, 'max_tokens': self.max_tokens,
-            'response_format': {'type': 'json_object'},
-            'messages': [{'role': 'system', 'content': SYSTEM + (
+        messages = [{'role': 'system', 'content': SYSTEM + (
                 '\n本次测试中 uncertain 仅记录证据，actions 必须为空数组，resume 必须为 continue。'
                 if self.uncertain_log_only else '')},
-                         {'role': 'user', 'content': content}],
-        }
-        request = urllib.request.Request(
-            'https://api.deepseek.com/chat/completions',
-            data=json.dumps(body, ensure_ascii=False).encode('utf-8'),
-            headers={'Content-Type': 'application/json',
-                     'Authorization': 'Bearer ' + self.api_key},
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                result = json.load(response)
-        except urllib.error.HTTPError as exc:
-            raise RuntimeError(f'DeepSeek API HTTP {exc.code}') from None
-        self.last_usage = result.get('usage', {})
-        decision = json.loads(result['choices'][0]['message']['content'])
+                    {'role': 'user', 'content': content}]
+        response, self.last_usage = self.client.complete(messages)
+        decision = json.loads(response)
         if decision.get('status') not in {'running', 'recover', 'success', 'uncertain', 'failed'}:
             raise ValueError('Invalid DeepSeek status')
         if not isinstance(decision.get('evidence'), str) or not isinstance(decision.get('actions'), list):

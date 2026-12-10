@@ -6,6 +6,7 @@ from pathlib import Path
 
 from controller import run_episode
 from high_level import DeepSeekMonitor
+from model_api import add_model_arguments, client_from_args
 
 
 def main():
@@ -18,15 +19,15 @@ def main():
     parser.add_argument('--max-steps', type=int, default=20000)
     parser.add_argument('--max-model-calls', type=int, default=100)
     parser.add_argument('--max-recoveries', type=int, default=3)
-    parser.add_argument('--model', default='deepseek-flash')
+    add_model_arguments(parser)
     parser.add_argument('--normal', action='store_true', help='使用未扰动的初始场景')
     parser.add_argument('--scene-a', action='store_true', help='场景A：向高层提供方块长轴与世界X轴的真值夹角')
     parser.add_argument('--continue-on-failure', action='store_true', help='当前种子任务失败后继续下一个种子')
     parser.add_argument('--uncertain-log-only', action='store_true', help='本次运行中不确定时不提出或执行恢复动作')
     args = parser.parse_args()
 
-    key = os.environ.get('DEEPSEEK_API_KEY') or getpass.getpass('DeepSeek API key: ').strip()
-    monitor = DeepSeekMonitor(api_key=key, model=args.model, uncertain_log_only=args.uncertain_log_only)
+    client = client_from_args(args)
+    monitor = DeepSeekMonitor(client=client, model=args.model, uncertain_log_only=args.uncertain_log_only)
     for seed in args.seeds:
         result = run_episode(seed, monitor, args.output, camera=args.camera,
                              frame_count=args.frames, sample_every=args.sample_every,
