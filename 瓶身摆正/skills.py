@@ -10,7 +10,10 @@ PARAMETERS = {
     "grasp": {"pre_grasp_distance_m": (0.1, 0.02, 0.15),
               "grasp_distance_m": (0.0, 0.0, 0.05)},
     "lift": {"distance_m": (0.1, 0.02, 0.2)},
+    "move_by": {"x_m": (0.0, -0.2, 0.2), "y_m": (0.0, -0.2, 0.2),
+                "z_m": (0.0, -0.2, 0.2)},
     "open_gripper": {"position": (1.0, 0.0, 1.0)},
+    "close_gripper": {"position": (0.0, 0.0, 1.0)},
     "return_to_start": {},
     "adjust_to_target": {"pre_distance_m": (0.0, 0.0, 0.15),
                          "distance_m": (0.02, 0.0, 0.05)},
@@ -105,8 +108,12 @@ class SkillExecutor:
         elif name == "lift":
             # Matches adjust_bottle.play_once: arm-axis retreat, not world Z.
             self._move(task.move_by_displacement(arm, z=args["distance_m"], move_axis="arm"))
+        elif name == "move_by":
+            self._move(task.move_by_displacement(arm, x=args["x_m"], y=args["y_m"], z=args["z_m"]))
         elif name == "open_gripper":
             self._move(task.open_gripper(arm, pos=args["position"]))
+        elif name == "close_gripper":
+            self._move(task.close_gripper(arm, pos=args["position"]))
         elif name == "return_to_start":
             self._move(task.back_to_origin(arm))
         elif name == "adjust_to_target":
