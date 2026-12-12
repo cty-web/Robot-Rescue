@@ -133,8 +133,8 @@ class FeedbackTest(unittest.TestCase):
         result, events, completed = self.run_case()
         self.assertEqual(result['stop_reason'], 'stages_completed', result.get('error'))
         self.assertEqual(result['recoveries'], 0)
-        self.assertEqual(len(completed), 5)
-        self.assertEqual(sum(e[0] == 'observe' for e in events), 4)
+        self.assertEqual(len(completed), 6)
+        self.assertEqual(sum(e[0] == 'observe' for e in events), 5)
         final = result['observations'][-1]
         self.assertEqual(final['action']['skill'], 'place')
         self.assertTrue(final['action']['final_action'])
@@ -216,11 +216,120 @@ class FeedbackTest(unittest.TestCase):
             result = controller.run_episode(1, Monitor(), Path(directory), initial_disturbance=False,
                                             frame_count=3, sample_every=1)
         self.assertEqual(result['stop_reason'], 'stages_completed')
-        self.assertEqual(calls, ['grasp', 'lift', 'handover', 'wait', 'place'])
-        self.assertEqual([d.get('skill') for d in decisions], [None, 'lift', 'handover', 'place'])
+        self.assertEqual(calls, ['grasp', 'lift', 'handover_adjust', 'handover_transfer', 'wait', 'place'])
+        self.assertEqual([d.get('skill') for d in decisions],
+                         [None, 'lift', 'handover_adjust', 'handover_transfer', 'place'])
         self.assertEqual([d['type'] for d in decisions],
-                         ['initial_observation', 'skill_completed', 'post_handover_observation', 'skill_completed'])
+                         ['initial_observation', 'skill_completed', 'skill_completed',
+                          'post_handover_observation', 'skill_completed'])
         self.assertTrue(decisions[1]['grasp_probe'])
+        self.assertTrue(decisions[2]['verticality_verified'])
+        self.assertNotIn('vertical_angle_deg', decisions[2])
+        self.assertNotIn('axis_after', decisions[2])
+
+    def test_configured_lift_distance_applies_to_grasp_probe(self):
+        task, calls = FakeTask(), []
+        class Executor:
+            def __init__(self, task, arm): self.task = task
+            def execute(self, action): calls.append(action.copy()); self.task.scene.step()
+        class Monitor:
+            last_usage = {}
+            def decide(self, frames, stage, action, history):
+                return {'status': 'running', 'evidence': '', 'actions': [], 'resume': 'continue',
+                        'visible_failure': False}
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(controller, 'setup', return_value=task), \
+             patch.object(controller, 'SkillExecutor', Executor), \
+             patch.object(controller.FrameScene, 'capture_video', lambda self: None):
+            result = controller.run_episode(1, Monitor(), Path(directory), initial_disturbance=False,
+                                            frame_count=3, sample_every=1, lift_distance_m=0.2)
+        self.assertEqual(result['stop_reason'], 'stages_completed')
+        self.assertEqual([a['distance_m'] for a in calls if a['skill'] == 'lift'], [0.2])
+
+    def test_rotation_before_lift_experiment_obeys_requested_order(self):
+        task, calls = FakeTask(), []
+        class Executor:
+            def __init__(self, task, arm): self.task, self.x_alignment_diagnostics = task, {}
+            def execute(self, action): calls.append(action.copy()); self.task.scene.step()
+        class Monitor:
+            last_usage = {}
+            def decide(self, frames, stage, action, history):
+                return {'status': 'running', 'evidence': '', 'actions': [], 'resume': 'continue'}
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(controller, 'setup', return_value=task), \
+             patch.object(controller, 'SkillExecutor', Executor), \
+             patch.object(controller.FrameScene, 'capture_video', lambda self: None):
+            result = controller.run_episode(1, Monitor(), Path(directory), initial_disturbance=False,
+                                            frame_count=3, sample_every=1, lift_distance_m=0.15,
+                                            rotate_before_lift=True, end_after_adjust=True)
+        self.assertEqual(result['stop_reason'], 'stages_completed')
+        self.assertEqual([a['skill'] for a in calls], ['grasp', 'align_held_x', 'lift', 'handover_adjust'])
+        self.assertEqual(calls[2]['distance_m'], 0.15)
+
+    def test_nearest_grasp_probe_ends_after_lift(self):
+        task, calls = FakeTask(), []
+        class Executor:
+            def __init__(self, task, arm): self.task, self.grasp_search_diagnostics = task, {}
+            def execute(self, action): calls.append(action.copy()); self.task.scene.step()
+        class Monitor:
+            last_usage = {}
+            def decide(self, frames, stage, action, history):
+                return {'status': 'running', 'evidence': '', 'actions': [], 'resume': 'continue'}
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(controller, 'setup', return_value=task), \
+             patch.object(controller, 'SkillExecutor', Executor), \
+             patch.object(controller.FrameScene, 'capture_video', lambda self: None):
+            result = controller.run_episode(1, Monitor(), Path(directory), initial_disturbance=False,
+                                            frame_count=3, sample_every=1, lift_distance_m=.1,
+                                            grasp_contact='nearest', end_after_lift=True)
+        self.assertEqual(result['stop_reason'], 'stages_completed')
+        self.assertEqual([a['skill'] for a in calls], ['grasp', 'lift'])
+        self.assertEqual(calls[0]['contact'], 'nearest')
+
+    def test_nearest_grasp_lift_rotate_and_adjust_without_transfer(self):
+        task, calls = FakeTask(), []
+        class Executor:
+            def __init__(self, task, arm):
+                self.task, self.grasp_search_diagnostics, self.x_alignment_diagnostics = task, {}, {}
+            def execute(self, action): calls.append(action.copy()); self.task.scene.step()
+        class Monitor:
+            last_usage = {}
+            def decide(self, frames, stage, action, history):
+                return {'status': 'running', 'evidence': '', 'actions': [], 'resume': 'continue'}
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(controller, 'setup', return_value=task), \
+             patch.object(controller, 'SkillExecutor', Executor), \
+             patch.object(controller.FrameScene, 'capture_video', lambda self: None):
+            result = controller.run_episode(1, Monitor(), Path(directory), initial_disturbance=False,
+                                            frame_count=3, sample_every=1, lift_distance_m=.1,
+                                            grasp_contact='nearest', rotate_after_lift=True,
+                                            end_after_adjust=True)
+        self.assertEqual(result['stop_reason'], 'stages_completed')
+        self.assertEqual([a['skill'] for a in calls], ['grasp', 'lift', 'align_held_x', 'handover_adjust'])
+        self.assertEqual(calls[0]['contact'], 'nearest')
+
+    def test_failed_adjustment_cannot_advance_when_monitor_is_uncertain(self):
+        task, calls = FakeTask(), []
+        class Executor:
+            def __init__(self, task, arm): self.task = task
+            def execute(self, action):
+                calls.append(action['skill'])
+                self.task.scene.step()
+                if action['skill'] == 'handover_adjust':
+                    raise RuntimeError('verticality outside tolerance')
+        class Monitor:
+            last_usage = {}
+            def decide(self, frames, stage, action, history):
+                return {'status': 'uncertain', 'evidence': '', 'actions': [], 'resume': 'continue'}
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(controller, 'setup', return_value=task), \
+             patch.object(controller, 'SkillExecutor', Executor), \
+             patch.object(controller.FrameScene, 'capture_video', lambda self: None):
+            result = controller.run_episode(1, Monitor(), Path(directory), initial_disturbance=False,
+                                            frame_count=3, sample_every=1)
+        self.assertEqual(result['stop_reason'], 'handover_adjust_failed')
+        self.assertNotIn('handover_transfer', calls)
+        self.assertFalse(result['observations'][-1]['action']['verticality_verified'])
 
     def test_final_policy_requires_actual_no_failure_verdict(self):
         final = {'type': 'skill_completed', 'final_action': True}

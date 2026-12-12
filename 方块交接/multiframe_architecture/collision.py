@@ -4,7 +4,7 @@ import transforms3d as t3d
 from curobo.geom.types import WorldConfig
 
 
-def set_block_obstacle(task, arm, enabled, padding=0.0):
+def set_block_obstacle(task, arm, enabled, padding=0.0, block_pose=None):
     robot = task.robot
     if robot.communication_flag:
         raise RuntimeError('dynamic collision world requires local cuRobo planners')
@@ -13,7 +13,7 @@ def set_block_obstacle(task, arm, enabled, padding=0.0):
     world = {'cuboid': {'table': {'dims': [0.7, 2, 0.04],
         'pose': [float(origin.p[1]), 0.0, 0.74 - float(origin.p[2]), 1, 0, 0, 0]}}}
     if enabled:
-        pose = task.box.get_pose()
+        pose = task.box.get_pose() if block_pose is None else block_pose
         base = np.r_[origin.p, origin.q]
         pos, quat = planner._trans_from_world_to_base(base, np.r_[pose.p, pose.q])
         target = t3d.affines.compose(pos, t3d.quaternions.quat2mat(quat), [1, 1, 1])

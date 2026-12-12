@@ -35,6 +35,9 @@ SYSTEM = """你是双臂方块交接任务的高层视觉监测器。你只接�
 last_action.error 是执行器反馈；结合当前图像决定是否尝试其他技能，不要把失败帧当成成功。
 当 last_action.type 为 post_handover_observation 时，交接后已等待一段时间；
 比较后续画面中方块是否可见掉落或留在原处，不推断是否抓牢。
+handover_adjust 和 handover_transfer 是交接的两个阶段：前者调整姿态并由底层验证
+方块长轴与竖直方向夹角不超过 10 度，左爪夹持端在上方，右爪将接手下端；只有前者正常结束且 verticality_verified 为 true，
+才能进行后者。姿态调整失败时不得继续右爪交接，应根据反馈恢复或结束任务。
 当 last_action.final_action 为 true 且 type 为 skill_completed 时，放置是任务结束前的最后动作。
 根据多帧判断是否有明显可见的失败迹象（例如方块掉落、留在原处或明显落在目标区域外）。
 必须额外输出布尔字段 visible_failure：有明显可见失败为 true，否则为 false；遮挡或看不清本身
@@ -46,19 +49,24 @@ success，应按可见证据给出 recover（及相应动作）或 failed。动�
 时，根据抬升前后连续图像判断方块是否随夹爪抬起或可见掉落，然后决定继续或恢复。
 
 本任务的恢复规则：
+0. 当画面显示方块横躺在桌面上时，禁止使用侧面接近的 grasp；只允许从上方接近。
+   grasp 的 contact 参数只选择方块预设接触点，不能保证上方姿态；侧向候选被拒绝后，底层会自动
+   搜索其他上方候选；若反馈没有可行的上方候选，按抓取规划失败处理，尝试小端面抓取与拉近。
 1. grasp 因规划失败无法找到当前候选可达路径时，输出 recover，按顺序尝试
-   small_end_grasp（根据画面选择 approach_angle_deg）、pull_toward_camera（distance_m=0.10）、
+   small_end_grasp（根据画面选择 approach_angle_deg）、pull_toward_camera（distance_m 由高层根据画面选择）、
    retreat_gripper、return_to_start，然后用 retry_stage 重试原有 grasp。小端面抓取或随后的拉近
    若返回失败，则立即输出 failed、actions=[]，failure_reason="unreachable"，evidence 中说明底层失败；
    恢复序列的中间技能正常完成时不另起恢复，输出 running、actions=[]、resume=continue；回原位后
    输出 retry_stage。不再反复尝试，也不要把规划未找到解描述为已经证明物理上绝对不可达。
-2. 左爪抬起横躺方块后，在继续 handover 前检查方块长轴与世界 X 轴的夹角（轴正反等价，
-   取 0–90 度）。大于 30 度时输出 recover，调用 align_held_x，完成后继续 handover；
-   不大于 30 度则不转。转向恢复使用 resume=continue，不要跳过 handover。
+2. 左爪抬起横躺方块后，在执行 handover_adjust 之前检查方块长轴与世界 X 轴的夹角
+   （轴正反等价，取 0–90 度）。大于 45 度或左爪所夹部分不在方块右半边（世界 +X）时输出 recover，直接调用 align_held_x，
+   然后再执行 handover_adjust；仅当不大于 45 度且所夹部分已在右边时跳过旋转。看不清时说明不确定，
+   不虚构角度；uncertain 的动作不会执行，系统继续原计划。
+   若姿态调整反馈要求右侧夹持，先调用 align_held_x。转向恢复使用 resume=continue，不要跳过交接姿态调整。
    场景 A 中 last_action.block_axis_x_angle_deg 和 block_axis_world 是
    允许使用的仿真真值；如果这些字段不存在，只能根据画面判断，不能假装知道精确夹角。
 3. 右爪 place 报告规划未找到解时，不要把它解释成抓取失败；尝试带不同 yaw_offset_deg 的 place，
-   参数是最终放置姿态绕世界竖直轴的角度偏移，例如 120 度；失败后根据历史避免重复相同角度。
+   自动搜索已尝试 45 度的整数倍。可选其他偏航角，例如 120 度，避免重复相同角度。
    调整时保持目标点不变。遵守恢复次数预算，不要承诺一定可达。
 
 只输出一个 JSON 对象，包含字段 status、evidence、actions、resume：
@@ -73,22 +81,28 @@ success，应按可见证据给出 recover（及相应动作）或 failed。动�
   一般用 continue，确实需要重试当前阶段时用 retry_stage，已完成当前阶段用 next_stage。
 
 技能对象只允许以下名称和参数，省略可选字段即使用默认值，距离单位米：
-{"skill":"grasp","target":"current_target","pre_grasp_distance_m":0.07,"grasp_distance_m":0.0,"contact":"side"}
-  pre_grasp_distance_m 为 0.02–0.15，grasp_distance_m 为 0–0.05；contact 的 side 和 end
-  选择方块长轴两端附近的侧向接触点，end 不是沿小端面方向接近。
+{"skill":"grasp","target":"current_target","pre_grasp_distance_m":0.07,"grasp_distance_m":0.0}
+  pre_grasp_distance_m 为 0.02–0.15，grasp_distance_m 为 0–0.05；横躺桌面时左爪默认 nearest，优先近端，近端上方规划无解再试另一端，恢复重抓也省略 contact。其他情况默认 side。可选 contact 的 side 和 end
+  选择方块长轴两端附近的接触点，nearest 则由底层按当前爪心与两组接触点的三维距离选择较近组。
+  它们不控制实际接近方向；end 不是沿小端面方向接近。
+  横躺于桌面的方块只允许从上方接近，底层在运动前拒绝侧向候选。
 {"skill":"small_end_grasp","target":"current_target","pre_grasp_distance_m":0.07,"end_offset_fraction":0.7,"approach_angle_deg":20}
   从小端面方向倾斜接近并闭爪，不包含拖动；pre_grasp_distance_m 为 0.02–0.15，
   end_offset_fraction 为 0.5–0.9，approach_angle_deg 为 0–90 度，0 度水平，90 度竖直向下。
   根据画面选择俯仰角；底层依据仿真真值计算目标并记录实际高度偏差，不自动修正。
-{"skill":"align_held_x","target":"current_target"}，将已抓起的横躺方块绕竖直轴旋转，使长轴与世界 X 轴平行。
+{"skill":"align_held_x","target":"current_target"}，将已抓起的横躺方块绕竖直轴旋转，使长轴与世界 X 轴夹角不超过 30 度；左爪夹持部分必须在方块中心右侧（世界 +X），底层检查执行结果。
 {"skill":"lift","target":"current_target","distance_m":0.1}，distance_m 为 0.02–0.20。
 {"skill":"open_gripper","position":1.0}、{"skill":"close_gripper","position":0.0}，position 为 0–1。
 {"skill":"retreat_gripper","target":"current_target","distance_m":0.10,"lift_m":0.10}
   松爪后将方块加入 cuRobo 碰撞世界，沿远离夹爪接近方向并向上退爪；距离均为 0.02–0.20 米。
-{"skill":"pull_toward_camera","target":"current_target","distance_m":0.10}
-  保持当前夹持，沿桌面朝头部摄像头的方向移动，distance_m 为 0.01–0.20 米。
-{"skill":"return_to_start"}、{"skill":"handover"}
-{"skill":"place","yaw_offset_deg":120}，放置朝向绕世界竖直轴旋转，范围 -180–180 度，默认 0。
+{"skill":"pull_toward_camera","target":"current_target","distance_m":0.15}
+  保持当前夹持，沿桌面朝头部摄像头的方向移动；distance_m 必填，范围 0.01–0.20 米，0.15 仅为格式示例。
+  根据画面中方块、夹爪、桌缘及障碍的位置自主决定距离；单视角深度不明确时不要假称精确测距。
+  根据拉动前后多帧确认方块有无跟随；动作返回不代表方块移动了请求的距离。
+{"skill":"return_to_start"}、{"skill":"handover_adjust"}、{"skill":"handover_transfer"}、{"skill":"handover"}
+  默认分两阶段执行 handover_adjust（优先竖直，再搜索不超过 10 度倾斜的目标，并检查实际竖直度，左爪夹持端朝上，预检右爪从右前方贴面接手。front_angle_deg 默认 22.5 度，范围 0–45 度，0 恢复自由朝向并关闭预检。可选沿世界 −X 和 +Y 平移后复查，left_shift_m 为每轴位移，默认 0 米，范围 0–0.15 米）、
+  handover_transfer（右爪接近、闭合后左爪松开退离）。保留原 handover 作为完整旧技能。
+{"skill":"place"} 默认自动搜索八个朝向，检查预放置与下降轨迹。{"skill":"place","yaw_offset_deg":120} 仅尝试指定的世界 Z 轴偏航角，范围 -180–180 度。
 {"skill":"move_by","x_m":0.0,"y_m":0.0,"z_m":0.05}，各分量为 -0.2–0.2。
 {"skill":"wait","steps":125}，steps 为 1–1000 的整数。
 阶段未完成或尚在技能中间步骤时，不要把正常过程误判为任务失败。

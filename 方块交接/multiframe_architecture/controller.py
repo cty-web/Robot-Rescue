@@ -106,10 +106,10 @@ class FrameScene:
             self.capture()
 
 
-def setup(seed, out):
+def setup(seed, out, robot_dir=None):
     from curobo.wrap.reacher.motion_gen import MotionGenConfig
     cfg = yaml.safe_load((ROBOTWIN / 'env_cfg/task_config/demo_clean.yml').read_text())
-    robot_dir = ROBOTWIN / 'assets/embodiments/aloha-agilex'
+    robot_dir = Path(robot_dir).resolve() if robot_dir else ROBOTWIN / 'assets/embodiments/aloha-agilex'
     robot_cfg = yaml.safe_load((robot_dir / 'config.yml').read_text())
     cfg.update(task_name='handover_block', task_config='multiframe_monitor',
                left_robot_file=str(robot_dir), right_robot_file=str(robot_dir),
@@ -150,14 +150,25 @@ def disturb(task, scene):
 
 def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
                 sample_every=50, initial_disturbance=True, max_steps=20000,
-                max_model_calls=100, max_recoveries=3, scene_a=False):
+                max_model_calls=100, max_recoveries=3, scene_a=False, robot_dir=None,
+                lift_distance_m=0.1, rotate_before_lift=False, end_after_adjust=False,
+                grasp_contact=None, end_after_lift=False, rotate_after_lift=False):
     if frame_count < 2:
         raise ValueError('frame_count must be at least 2')
+    default_lift = validate_actions([{'skill': 'lift', 'target': 'current_target',
+                                      'distance_m': lift_distance_m}])[0]
+    default_grasp = validate_actions([{'skill': 'grasp', 'target': 'current_target',
+                                       **({'contact': grasp_contact} if grasp_contact is not None else {})}])[0]
     out = Path(output_root).resolve() / f'seed_{seed}'
     out.mkdir(parents=True, exist_ok=False)
     record = {'seed': seed, 'camera': camera, 'sample_every': sample_every,
               'frame_count': frame_count, 'views': [camera], 'stages': [], 'observations': [],
-              'recoveries': 0, 'reset_during_episode': False, 'scene_a': scene_a}
+              'recoveries': 0, 'reset_during_episode': False, 'scene_a': scene_a,
+              'lift_distance_m': lift_distance_m, 'rotate_before_lift': rotate_before_lift,
+              'end_after_adjust': end_after_adjust, 'grasp_contact': grasp_contact,
+              'end_after_lift': end_after_lift, 'rotate_after_lift': rotate_after_lift}
+    if robot_dir is not None:
+        record['robot_config_dir'] = str(Path(robot_dir).resolve())
     history, task, scene = [], None, None
     record['skills'] = []
     current_stage = 'initial'
@@ -188,7 +199,7 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
         return decision
 
     try:
-        task = setup(seed, out)
+        task = setup(seed, out, robot_dir=robot_dir) if robot_dir is not None else setup(seed, out)
         scene = FrameScene(task.scene, task, out, camera, frame_count, sample_every, max_steps)
         task.scene = scene
         scene.capture_video()
@@ -243,6 +254,10 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
                      'parameters': action, 'skill_completed': error is None}
             if action['skill'] == 'lift':
                 label['holding_arm'] = str(arm)
+            if action['skill'] == 'handover_adjust':
+                # Only the pass/fail result is public in normal mode; the
+                # measured pose and angle remain in the diagnostic record.
+                label['verticality_verified'] = error is None
             if error:
                 label['error'] = error
                 label['error_code'] = error_code
@@ -255,10 +270,18 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
             skill_record = {'action': label, 'physics_step': scene.steps, 'frames': [p.name for p in before + [marked]]}
             if action['skill'] == 'small_end_grasp':
                 skill_record['height_alignment'] = executor.small_end_alignment
+            if action['skill'] == 'grasp':
+                skill_record['grasp_search'] = getattr(executor, 'grasp_search_diagnostics', {})
             if action['skill'] == 'retreat_gripper':
                 skill_record['retreat'] = executor.retreat_diagnostics
             if action['skill'] == 'align_held_x':
                 skill_record['x_alignment'] = executor.x_alignment_diagnostics
+            if action['skill'] == 'handover_adjust':
+                skill_record['handover_adjustment'] = getattr(executor, 'handover_adjust_diagnostics', {})
+            if action['skill'] == 'handover_transfer':
+                skill_record['handover_transfer'] = getattr(executor, 'handover_transfer_diagnostics', {})
+            if action['skill'] == 'place':
+                skill_record['place_planning'] = getattr(executor, 'place_diagnostics', {})
             record['skills'].append(skill_record)
             return label, before + [marked]
 
@@ -268,23 +291,27 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
             if final_action:
                 label['final_action'] = True
             probed = False
-            if action['skill'] == 'grasp' and label['skill_completed']:
+            if action['skill'] == 'grasp' and label['skill_completed'] and not rotate_before_lift:
                 # A grasp alone cannot establish a stable hold: lift first.
-                lift = lift_action or {'skill': 'lift', 'target': 'current_target'}
+                lift = lift_action or default_lift
                 label, frames = execute_skill(lift)
                 label['grasp_probe'] = True
                 probed = label['skill_completed']
-            elif action['skill'] == 'handover' and label['skill_completed']:
+            elif action['skill'] in ('handover', 'handover_transfer') and label['skill_completed']:
                 # Observe the block after the transfer has had time to settle.
                 followup = {'skill': 'wait', 'steps': 125}
                 label, frames = execute_skill(followup)
                 if label['skill_completed']:
-                    label = {'type': 'post_handover_observation', 'skill': 'handover',
+                    label = {'type': 'post_handover_observation', 'skill': action['skill'],
                              'followup': followup, 'skill_completed': True}
                 else:
-                    label['after_skill'] = 'handover'
+                    label['after_skill'] = action['skill']
             try:
                 result = observe(label, frames)
+                if action['skill'] in ('align_held_x', 'handover_adjust', 'handover_transfer') and not label['skill_completed']:
+                    # A failed prerequisite cannot silently advance to the
+                    # next stage, even if the monitor gives no recovery.
+                    raise EpisodeStop(action['skill'] + '_failed')
                 if final_action:
                     if not label['skill_completed']:
                         # Failed execution may recover only by an explicit
@@ -296,9 +323,16 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
             except RecoveryRequested as request:
                 request.grasp_probe = probed
                 raise
-        stages = [('grasp', {'skill': 'grasp', 'target': 'current_target'}),
-                  ('lift', {'skill': 'lift', 'target': 'current_target'}),
-                  ('handover', {'skill': 'handover'}), ('place', {'skill': 'place'})]
+        stages = [('grasp', default_grasp)]
+        if rotate_before_lift:
+            stages.append(('align_held_x', {'skill': 'align_held_x', 'target': 'current_target'}))
+        stages.append(('lift', default_lift))
+        if not end_after_lift:
+            if rotate_after_lift:
+                stages.append(('align_held_x', {'skill': 'align_held_x', 'target': 'current_target'}))
+            stages.append(('handover_adjust', {'skill': 'handover_adjust'}))
+        if not end_after_adjust and not end_after_lift:
+            stages += [('handover_transfer', {'skill': 'handover_transfer'}), ('place', {'skill': 'place'})]
         index, pending = 0, None
         try:
             observe({'type': 'initial_observation'}, list(scene.frames))
