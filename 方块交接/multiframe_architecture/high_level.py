@@ -52,19 +52,16 @@ success，应按可见证据给出 recover（及相应动作）或 failed。动�
 0. 当画面显示方块横躺在桌面上时，禁止使用侧面接近的 grasp；只允许从上方接近。
    grasp 的 contact 参数只选择方块预设接触点，不能保证上方姿态；侧向候选被拒绝后，底层会自动
    搜索其他上方候选；若反馈没有可行的上方候选，按抓取规划失败处理，尝试小端面抓取与拉近。
-1. grasp 因规划失败无法找到当前候选可达路径时，输出 recover，按顺序尝试
-   small_end_grasp（根据画面选择 approach_angle_deg）、pull_toward_camera（distance_m 由高层根据画面选择）、
-   retreat_gripper、return_to_start，然后用 retry_stage 重试原有 grasp。小端面抓取或随后的拉近
-   若返回失败，则立即输出 failed、actions=[]，failure_reason="unreachable"，evidence 中说明底层失败；
-   恢复序列的中间技能正常完成时不另起恢复，输出 running、actions=[]、resume=continue；回原位后
-   输出 retry_stage。不再反复尝试，也不要把规划未找到解描述为已经证明物理上绝对不可达。
-2. 左爪抬起横躺方块后，在执行 handover_adjust 之前检查方块长轴与世界 X 轴的夹角
-   （轴正反等价，取 0–90 度）。大于 45 度或左爪所夹部分不在方块右半边（世界 +X）时输出 recover，直接调用 align_held_x，
-   然后再执行 handover_adjust；仅当不大于 45 度且所夹部分已在右边时跳过旋转。看不清时说明不确定，
-   不虚构角度；uncertain 的动作不会执行，系统继续原计划。
-   若姿态调整反馈要求右侧夹持，先调用 align_held_x。转向恢复使用 resume=continue，不要跳过交接姿态调整。
-   场景 A 中 last_action.block_axis_x_angle_deg 和 block_axis_world 是
-   允许使用的仿真真值；如果这些字段不存在，只能根据画面判断，不能假装知道精确夹角。
+1. 原生评分指定功能点 0 朝下，常规抓取省略 contact，默认 side。抓取规划失败时可按顺序恢复：
+   small_end_grasp、pull_toward_camera、retreat_gripper，然后 retry_stage 重试常规抓取。撤离后直接抓取，无需复位。
+   桌面方块横向远置、沿 X 方向且端面难接近时，可先 single_finger_hook，再从小端面抓取并拉近。
+   左爪小端面无可行接近路径且几何条件允许时，控制器可自动勾拉并重试一次。抬升规划失败时，
+   底层可依据双指接触自动闭爪拉近并重试一次。automatic_recovery 表示已尝试过的恢复，不要重复。
+   底层明确报错时，给出可执行的恢复序列或 failed。不得跳过失败的前置技能，uncertain 不会授权继续。
+   小端面抓取或拉近无可行恢复时报告 failed、actions=[]、failure_reason="unreachable"，说明规划失败。
+2. 横躺方块抬升后，控制器会调用 align_held_x。长轴与 X 轴夹角不超过 30 度且左爪夹持端在右侧时原地通过。
+   由底层完成角度和夹持端检查，不必根据画面精确估角或重复请求转向。场景 A 才提供
+   last_action.block_axis_x_angle_deg 和 block_axis_world。调整失败时不得跳过姿态调整直接交接。
 3. 右爪 place 报告规划未找到解时，不要把它解释成抓取失败；尝试带不同 yaw_offset_deg 的 place，
    自动搜索已尝试 45 度的整数倍。可选其他偏航角，例如 120 度，避免重复相同角度。
    调整时保持目标点不变。遵守恢复次数预算，不要承诺一定可达。
@@ -72,7 +69,7 @@ success，应按可见证据给出 recover（及相应动作）或 failed。动�
 只输出一个 JSON 对象，包含字段 status、evidence、actions、resume：
 - status 为 running、recover、success、uncertain、failed 之一。running 表示继续执行；
   recover 表示技能结束后的局部问题可尝试恢复；success 表示完成后的可见结果符合技能目标；uncertain 表示无法判断，
-  只是建议，系统将继续原任务；failed 专指整个任务已失败，系统会立刻停止。
+  只是建议，底层正常返回时继续原任务，底层报错则停止；failed 专指整个任务已失败，系统会立刻停止。
 - evidence 是对多帧可见现象的简短描述；看不清时明确说明，不要虚构。
 - failure_reason 在不可达失败时填写 unreachable；其他情况可省略。
 - actions 是技能对象数组。running、recover 或 success 时可给出需要执行的技能；
@@ -82,10 +79,13 @@ success，应按可见证据给出 recover（及相应动作）或 failed。动�
 
 技能对象只允许以下名称和参数，省略可选字段即使用默认值，距离单位米：
 {"skill":"grasp","target":"current_target","pre_grasp_distance_m":0.07,"grasp_distance_m":0.0}
-  pre_grasp_distance_m 为 0.02–0.15，grasp_distance_m 为 0–0.05；横躺桌面时左爪默认 nearest，优先近端，近端上方规划无解再试另一端，恢复重抓也省略 contact。其他情况默认 side。可选 contact 的 side 和 end
+  pre_grasp_distance_m 为 0.02–0.15，grasp_distance_m 为 0–0.05；默认 side。仅在允许两端等价的实验中显式指定 nearest，近端上方规划无解再试另一端。可选 contact 的 side 和 end
   选择方块长轴两端附近的接触点，nearest 则由底层按当前爪心与两组接触点的三维距离选择较近组。
   它们不控制实际接近方向；end 不是沿小端面方向接近。
   横躺于桌面的方块只允许从上方接近，底层在运动前拒绝侧向候选。
+{"skill":"single_finger_hook","target":"current_target","distance_m":0.16,"approach_angle_deg":35}
+  左爪张开后以一指越过远侧长边勾拉并撤离，适用于桌面横躺且与 X 轴夹角不超过 30 度。行程 0.02–0.20 米，首选俯角 20–55 度。可能带动方块转动。
+{"skill":"check_grasp"} 仅用于抬升前恢复，底层检查双指接触，不能由此推断持续抓稳，交接不需要调用。
 {"skill":"small_end_grasp","target":"current_target","pre_grasp_distance_m":0.07,"end_offset_fraction":0.7,"approach_angle_deg":20}
   从小端面方向倾斜接近并闭爪，不包含拖动；pre_grasp_distance_m 为 0.02–0.15，
   end_offset_fraction 为 0.5–0.9，approach_angle_deg 为 0–90 度，0 度水平，90 度竖直向下。
@@ -99,9 +99,9 @@ success，应按可见证据给出 recover（及相应动作）或 failed。动�
   保持当前夹持，沿桌面朝头部摄像头的方向移动；distance_m 必填，范围 0.01–0.20 米，0.15 仅为格式示例。
   根据画面中方块、夹爪、桌缘及障碍的位置自主决定距离；单视角深度不明确时不要假称精确测距。
   根据拉动前后多帧确认方块有无跟随；动作返回不代表方块移动了请求的距离。
-{"skill":"return_to_start"}、{"skill":"handover_adjust"}、{"skill":"handover_transfer"}、{"skill":"handover"}
-  默认分两阶段执行 handover_adjust（优先竖直，再搜索不超过 10 度倾斜的目标，并检查实际竖直度，左爪夹持端朝上，预检右爪从右前方贴面接手。front_angle_deg 默认 22.5 度，范围 0–45 度，0 恢复自由朝向并关闭预检。可选沿世界 −X 和 +Y 平移后复查，left_shift_m 为每轴位移，默认 0 米，范围 0–0.15 米）、
-  handover_transfer（右爪接近、闭合后左爪松开退离）。保留原 handover 作为完整旧技能。
+{"skill":"return_to_start"}、{"skill":"handover_adjust"}、{"skill":"handover_transfer"}
+  默认分两阶段执行 handover_adjust（优先竖直，再搜索不超过 10 度倾斜的目标，并检查实际竖直度，左爪夹持端朝上，预检右爪从右前方贴面接手。front_angle_deg 首选 22.5 度，无解时搜索其他右前方角度，范围 0–45 度，0 恢复自由朝向并关闭预检。可选沿世界 −X 和 +Y 平移后复查，left_shift_m 为每轴位移，默认 0 米，范围 0–0.15 米）、
+  handover_transfer（右爪接近、闭合后左爪松开退离）。接手后观察方块是否掉落。
 {"skill":"place"} 默认自动搜索八个朝向，检查预放置与下降轨迹。{"skill":"place","yaw_offset_deg":120} 仅尝试指定的世界 Z 轴偏航角，范围 -180–180 度。
 {"skill":"move_by","x_m":0.0,"y_m":0.0,"z_m":0.05}，各分量为 -0.2–0.2。
 {"skill":"wait","steps":125}，steps 为 1–1000 的整数。

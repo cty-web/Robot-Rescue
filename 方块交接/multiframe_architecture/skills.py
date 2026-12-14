@@ -14,6 +14,8 @@ NUMERIC = {
     'small_end_grasp': {'pre_grasp_distance_m': (0.07, 0.02, 0.15),
                         'end_offset_fraction': (0.7, 0.5, 0.9),
                         'approach_angle_deg': (0.0, 0.0, 90.0)},
+    'single_finger_hook': {'distance_m': (.16, .02, .20), 'approach_angle_deg': (35., 20., 55.)},
+    'check_grasp': {},
     'align_held_x': {},
     'lift': {'distance_m': (0.1, 0.02, 0.2)},
     'move_by': {'x_m': (0.0, -0.2, 0.2), 'y_m': (0.0, -0.2, 0.2),
@@ -29,11 +31,15 @@ NUMERIC = {
     'handover_transfer': {},
     'place': {'yaw_offset_deg': (None, -180.0, 180.0)},
 }
-TARGETED = {'grasp', 'small_end_grasp', 'align_held_x', 'lift', 'pull_toward_camera', 'retreat_gripper'}
+TARGETED = {'single_finger_hook', 'grasp', 'small_end_grasp', 'align_held_x', 'lift', 'pull_toward_camera', 'retreat_gripper'}
 
 
 class PlanningFailure(RuntimeError):
     """The motion planner did not find a path for the current request."""
+
+
+class NoSmallEndPath(PlanningFailure):
+    """No small-end approach was executed, so alternate positioning is possible."""
 
 
 def validate_actions(actions):
@@ -76,6 +82,7 @@ class SkillExecutor:
         self.task, self.arm = task, arm
         self.handover_ready = False
         self.receiver_angle = 0.
+        self.grasp_search_diagnostics = {}
         self.horizontal_left_grasp = False
 
     def _move(self, *actions):
@@ -142,10 +149,11 @@ class SkillExecutor:
         self.receiver_angle = 0.
         self.handover_adjust_diagnostics['front_angle_deg'] = angle
         # A square cross section offers four equivalent side normals.
-        yaws = [turn - angle for turn in (0., 90., -90., 180.)] if angle else [0.]
+        angles = list(dict.fromkeys([angle, 15., 30., 10., 40., 5., 45.])) if angle else [0.]
         names = list(getattr(robot, f'{side}_arm_joints_name'))
         wrist = names.index('fl_joint5') if 'fl_joint5' in names else None
-        for tilt, direction in candidates:
+        for tilt, direction, angle in ((t, d, a) for t, d in candidates for a in angles):
+            yaws = [turn - angle for turn in (0., 90., -90., 180.)] if angle else [0.]
             options = []
             for yaw in yaws:
                 predicted = center = None
@@ -159,7 +167,7 @@ class SkillExecutor:
                     pose = task.get_place_pose(task.box, target_pose=target, arm_tag=arm,
                                                functional_point_id=lower_point, pre_dis=0, constrain='free')
                 path = plan(pose, last_qpos=initial_qpos.copy())
-                attempt = {'target_tilt_deg': tilt, 'yaw_offset_deg': yaw if angle else None, 'tilt_axis_world': axis,
+                attempt = {'front_angle_deg': angle, 'target_tilt_deg': tilt, 'yaw_offset_deg': yaw if angle else None, 'tilt_axis_world': axis,
                            'statuses': [str(path.get('status'))]}
                 self.handover_adjust_diagnostics['attempts'].append(attempt)
                 if path.get('status') != 'Success':
@@ -184,19 +192,29 @@ class SkillExecutor:
                     bend = float(np.degrees(np.abs(positions[:, wrist]).max()))
                     attempt['peak_wrist_bend_deg'] = bend
                 options.append(((bend, travel.sum()), yaw, path, predicted, center, attempt))
-            for _, yaw, path, predicted, center, attempt in sorted(options, key=lambda option: option[0]):
+            feasible = []
+            for (bend, travel), yaw, path, predicted, center, attempt in options:
+                score = float(bend + travel)
                 if angle:
                     forecast = attempt['receiver'] = {}
-                    if self._plan_receiver(arm.opposite, center, t3d.quaternions.quat2mat(predicted.q),
-                                           forecast, angle, predicted) is None:
+                    receiver = self._plan_receiver(arm.opposite, center, t3d.quaternions.quat2mat(predicted.q),
+                                                   forecast, angle, predicted)
+                    if receiver is None:
                         attempt['rejected'] = 'receiver_unreachable'
                         continue
-                    self.handover_adjust_diagnostics['selected_yaw_offset_deg'] = yaw
+                    score += forecast['score_deg']
+                    if not self._pair_clear(path, receiver, attempt, left_shift_m):
+                        attempt['rejected'] = 'arm_collision'
+                        continue
+                attempt['score_deg'] = score
+                feasible.append((score, yaw, path, attempt))
+            if feasible:
+                _, yaw, path, attempt = min(feasible, key=lambda item: item[0])
                 attempt['selected'] = True
+                if angle:
+                    self.handover_adjust_diagnostics.update(selected_yaw_offset_deg=yaw,
+                                                           selected_front_angle_deg=angle)
                 break
-            else:
-                continue
-            break
         else:
             raise PlanningFailure('no feasible handover adjustment satisfying arm and orientation limits')
 
@@ -264,6 +282,118 @@ class SkillExecutor:
                 shift['separation_after_m'] > shift['separation_before_m']):
             raise RuntimeError('diagonal shift failed direction or separation check')
 
+    def _arm_state(self):
+        side, robot = str(self.arm), self.task.robot
+        entity = getattr(robot, side + '_entity')
+        names = [joint.get_name() for joint in entity.get_active_joints()]
+        idx = [names.index(n) for n in getattr(robot, side + '_arm_joints_name')]
+        return entity, idx, getattr(robot, side + '_plan_path')
+
+    def _plan_chain(self, goals, log):
+        entity, idx, plan = self._arm_state()
+        q = np.asarray(entity.get_qpos()).copy()
+        paths = []
+        for key, pose, constraint in goals:
+            start = q[idx].copy()
+            path = plan(pose, last_qpos=q.copy(), constraint_pose=constraint)
+            if not self._check_arm_path(path, start, log, key):
+                return None
+            paths.append((key, start, path))
+            q[idx] = path['position'][-1]
+        return paths
+
+    def _run_chain(self, paths, log, settle=0):
+        task, side = self.task, str(self.arm)
+        entity, idx, _ = self._arm_state()
+        for key, start, path in paths:
+            actual = np.asarray(entity.get_qpos())[idx]
+            error = np.abs(np.rad2deg(actual - start))
+            log[key + '_start_error_deg'] = error.tolist()
+            if not np.isfinite(error).all() or error.max() > 2.:
+                raise PlanningFailure('stale trajectory start: ' + key)
+            controls = dict(left_arm=None, right_arm=None, left_gripper=None, right_gripper=None)
+            controls[side + '_arm'] = path
+            getattr(task, side + '_joint_path').append(path)
+            if task.take_dense_action(controls) is not True:
+                raise RuntimeError('trajectory execution failed: ' + key)
+            for _ in range(settle):
+                task.scene.step()
+            actual = np.asarray(entity.get_qpos())[idx]
+            error = np.abs(np.rad2deg(actual - path['position'][-1]))
+            log[key + '_end_error_deg'] = error.tolist()
+            if not np.isfinite(error).all() or error.max() > 2.:
+                raise RuntimeError('trajectory tracking error: ' + key)
+
+    def check_grasp(self):
+        """Bilateral simulated contact, used only for recovery before lifting."""
+        prefix = 'fl' if str(self.arm) == 'left' else 'fr'
+        forces = {prefix + '_link7': 0., prefix + '_link8': 0.}
+        name = self.task.box.actor.name
+        for contact in self.task.scene.get_contacts():
+            pair = [body.entity.name for body in contact.bodies]
+            if name in pair:
+                finger = pair[1 - pair.index(name)]
+                if finger in forces:
+                    forces[finger] += sum(float(np.linalg.norm(p.impulse)) for p in contact.points)
+        bilateral = all(v > 1e-6 for v in forces.values())
+        self.grasp_check_diagnostics = dict(impulses=forces, bilateral=bilateral)
+        return bilateral
+
+    @staticmethod
+    def _hook_goals(center, axis, half, pitch, sign, offset, distance_m):
+        # Long axis points towards +X. The far edge is along the +Y normal.
+        long = np.array([axis[0], axis[1], 0.])
+        if abs(axis[2]) > .2 or abs(axis[0]) < np.cos(np.deg2rad(30)):
+            raise PlanningFailure('hook requires a horizontal block near the X axis')
+        long /= np.linalg.norm(long)
+        if long[0] < 0:
+            long *= -1
+        far = np.cross([0., 0., 1.], long)
+        angle = np.deg2rad(pitch)
+        forward = np.cos(angle) * far - np.sin(angle) * np.array([0., 0., 1.])
+        jaw = sign * long
+        quat = t3d.quaternions.mat2quat(np.column_stack((forward, jaw, np.cross(forward, jaw))))
+        # ALOHA fully open inner half-gap and tip-to-wrist distance from URDF.
+        edge = center - (offset + .045) * long + half * far - .15557 * forward
+        for key, dy, dz in [('over', .025, .074), ('hook', .034, .019), ('engage', -.006, .013),
+                            ('draw', -.006-distance_m, .013), ('release', -.006-distance_m, .113)]:
+            goal = np.r_[edge + dy * far + [0., 0., dz], quat].tolist()
+            yield key, goal, None if key == 'over' else [1,1,1,0,0,0]
+
+    def hook_available(self):
+        box = self.task.box.get_pose()
+        axis = t3d.quaternions.quat2mat(box.q)[:, 2]
+        half = float(self.task.box.config['scale'][0])
+        return (str(self.arm) == 'left' and abs(axis[2]) <= .2
+                and abs(axis[0]) >= np.cos(np.deg2rad(30))
+                and abs(box.p[2] - half - self.task.table.get_pose().p[2]) <= .015)
+
+    def _single_finger_hook(self, distance_m, approach_angle_deg):
+        task = self.task
+        diag = self.hook_diagnostics = dict(attempts=[])
+        if not self.hook_available():
+            raise PlanningFailure('left hook requires tabletop block near the X axis')
+        half = float(task.box.config['scale'][0])
+        self._move(task.open_gripper(self.arm))
+        box = task.box.get_pose()
+        axis = t3d.quaternions.quat2mat(box.q)[:, 2]
+        diag.update(before=box.p.tolist(), axis_before=axis.tolist())
+        for offset in (.013, .02):
+            for pitch in dict.fromkeys([approach_angle_deg, 35., 40., 45., 30., 50., 25., 55., 20.]):
+                for sign in (-1, 1):
+                    row = dict(offset_m=offset, pitch_deg=pitch, sign=sign)
+                    diag['attempts'].append(row)
+                    paths = self._plan_chain(self._hook_goals(box.p, axis, half, pitch, sign,
+                                                              offset, distance_m), row)
+                    if paths is None:
+                        continue
+                    row['selected'] = True
+                    self._run_chain(paths, row, settle=50)
+                    after = task.box.get_pose()
+                    diag.update(after=after.p.tolist(), axis_after=t3d.quaternions.quat2mat(after.q)[:,2].tolist())
+                    return
+        raise PlanningFailure('no feasible single-finger hook path')
+
     def _small_end_grasp(self, pre_grasp_distance_m, end_offset_fraction, approach_angle_deg):
         task, arm = self.task, self.arm
         self.small_end_alignment = []
@@ -284,13 +414,6 @@ class SkillExecutor:
         half_length = float(task.box.config['scale'][2])
         ee = np.asarray(task.get_arm_pose(arm)[:3])
         ends = sorted((1, -1), key=lambda sign: np.linalg.norm(center + sign * half_length * axis - ee))
-        robot = task.robot
-        side = str(arm)
-        entity = getattr(robot, f'{side}_entity')
-        plan = getattr(robot, f'{side}_plan_path')
-        joint_names = [joint.get_name() for joint in entity.get_active_joints()]
-        indices = [joint_names.index(name) for name in getattr(robot, f'{side}_arm_joints_name')]
-
         for sign in ends:
             angle = np.deg2rad(approach_angle_deg)
             tool_axis = -sign * np.cos(angle) * horizontal_axis + np.array([0.0, 0.0, -np.sin(angle)])
@@ -301,20 +424,16 @@ class SkillExecutor:
                 quat = t3d.quaternions.mat2quat(orientation).tolist()
                 grasp = (contact - 0.12 * tool_axis).tolist() + quat
                 pre = (contact - (0.12 + pre_grasp_distance_m) * tool_axis).tolist() + quat
-                qpos = np.asarray(entity.get_qpos()).copy()
-                path = plan(pre, last_qpos=qpos)
-                if path.get('status') != 'Success':
+                log = {'stage': 'target', 'approach_angle_deg': approach_angle_deg,
+                       'target_tcp': contact.tolist(), 'target_ee': grasp}
+                self.small_end_alignment.append(log)
+                paths = self._plan_chain([('pre', pre, None), ('approach', grasp, None)], log)
+                if paths is None:
                     continue
-                qpos[indices] = path['position'][-1]
-                if plan(grasp, last_qpos=qpos).get('status') != 'Success':
-                    continue
-                self.small_end_alignment.append({'stage': 'target', 'approach_angle_deg': approach_angle_deg,
-                                                 'target_tcp': contact.tolist(), 'target_ee': grasp})
-                self._move((arm, [Action(arm, 'move', target_pose=pre),
-                                  Action(arm, 'move', target_pose=grasp)]))
+                self._run_chain(paths, log)
                 for _ in range(125):
                     task.scene.step()
-                tcp = getattr(robot, f'get_{side}_tcp_pose')()
+                tcp = getattr(task.robot, f'get_{arm}_tcp_pose')()
                 end = (np.asarray(task.box.get_pose().p) + sign * half_length
                        * t3d.quaternions.quat2mat(task.box.get_pose().q)[:, 2])
                 self.small_end_alignment.append({'stage': 'after_approach_settled',
@@ -324,15 +443,10 @@ class SkillExecutor:
                                                  'current_end_center': end.tolist()})
                 self._move(task.close_gripper(arm))
                 return
-        raise PlanningFailure('no feasible small-end grasp approach')
+        raise NoSmallEndPath('no feasible small-end grasp approach')
 
     def _search_downward_grasp(self, contact_ids, pre_distance, grasp_distance):
         task, arm, robot = self.task, self.arm, self.task.robot
-        side = str(arm)
-        entity = getattr(robot, f'{side}_entity')
-        plan = getattr(robot, f'{side}_plan_path')
-        names = [joint.get_name() for joint in entity.get_active_joints()]
-        indices = [names.index(name) for name in getattr(robot, f'{side}_arm_joints_name')]
         conversion = np.array([[0, 0, 1, 0], [-1, 0, 0, 0], [0, -1, 0, 0], [0, 0, 0, 1]])
         candidates = []
         for contact_id in contact_ids:
@@ -353,34 +467,21 @@ class SkillExecutor:
         self.grasp_search_diagnostics['checked_candidates'] = 0
         for contact_id, pre, direction in candidates:
             self.grasp_search_diagnostics['checked_candidates'] += 1
-            qpos = np.asarray(entity.get_qpos()).copy()
-            pre_plan = plan(pre, last_qpos=qpos)
-            if pre_plan.get('status') != 'Success':
-                continue
-            qpos[indices] = pre_plan['position'][-1]
             goal = (np.asarray(pre[:3]) + (pre_distance - grasp_distance) * direction).tolist() + pre[3:]
-            if plan(goal, last_qpos=qpos, constraint_pose=[1, 1, 1, 0, 0, 0]).get('status') != 'Success':
+            moves = [Action(arm, 'move', target_pose=pre),
+                     Action(arm, 'move', target_pose=goal, constraint_pose=[1, 1, 1, 0, 0, 0])]
+            if not self._grasp_path_available(moves):
                 continue
             self.grasp_search_diagnostics.update(result='found', contact_id=contact_id)
-            return (arm, [Action(arm, 'move', target_pose=pre),
-                          Action(arm, 'move', target_pose=goal, constraint_pose=[1, 1, 1, 0, 0, 0]),
-                          Action(arm, 'close')])
+            return arm, moves + [Action(arm, 'close')]
         self.grasp_search_diagnostics['result'] = 'no_feasible_downward_candidate'
         raise PlanningFailure('no feasible downward grasp candidate for horizontal block')
 
     def _grasp_path_available(self, moves):
-        robot = self.task.robot
-        joints = robot.left_entity.get_active_joints()
-        names = [joint.get_name() for joint in joints]
-        indices = [names.index(name) for name in robot.left_arm_joints_name]
-        qpos = np.asarray(robot.left_entity.get_qpos()).copy()
-        for move in moves:
-            path = robot.left_plan_path(move.target_pose, last_qpos=qpos,
-                                        constraint_pose=move.args.get("constraint_pose"))
-            if path.get('status') != 'Success':
-                return False
-            qpos[indices] = path['position'][-1]
-        return True
+        goals = [('move_' + str(i), move.target_pose, move.args.get('constraint_pose'))
+                 for i, move in enumerate(moves)]
+        self._grasp_paths = self._plan_chain(goals, self.grasp_search_diagnostics)
+        return bool(self._grasp_paths)
 
     def _plan_grasp_group(self, contact, args, horizontal_on_table, preflight):
         task, arm = self.task, self.arm
@@ -446,6 +547,16 @@ class SkillExecutor:
         if task.take_dense_action(controls) is not True:
             raise RuntimeError('right arm trajectory execution failed: ' + segment)
 
+    def _check_receiver_gap(self, pre, approach, key):
+        from collision import arm_clearance
+        entity, idx, _ = self._arm_state()
+        q = np.asarray(entity.get_qpos())[idx]
+        positions = np.vstack([p['position'] for p in (pre, approach) if p is not None])
+        gap = arm_clearance(self.task.robot, 'right', positions, q)
+        self.handover_transfer_diagnostics[key] = gap
+        if not gap >= 0:
+            raise PlanningFailure('receiver trajectory intersects holding arm')
+
     def _execute_receiver_paths(self, pre, approach, goal, constraint, indices):
         robot = self.task.robot
         diag = self.handover_transfer_diagnostics
@@ -466,7 +577,22 @@ class SkillExecutor:
             diag['approach_source'] = 'preplanned'
         if not self._check_arm_path(approach, actual, diag, 'final_approach'):
             raise PlanningFailure('right arm approach failed: ' + diag['final_approach_failure'])
+        if self.receiver_angle and diag['approach_source'] == 'replanned':
+            self._check_receiver_gap(None, approach, 'replanned_gap_m')
         self._run_receiver_path(approach, 'approach')
+
+    def _pair_clear(self, left, receiver, diag, shift):
+        from collision import arm_clearance
+        robot = self.task.robot
+        right_q = np.asarray(robot.right_entity.get_qpos())[receiver[-1]]
+        gap = arm_clearance(robot, 'left', left['position'], right_q)
+        diag['left_path_gap_m'] = gap
+        if shift:
+            # The receiver is checked again against the measured shifted pose.
+            return gap >= 0
+        right_path = np.vstack([p['position'] for p in receiver[:2]])
+        diag['right_path_gap_m'] = arm_clearance(robot, 'right', right_path, left['position'][-1])
+        return gap >= 0 and diag['right_path_gap_m'] >= 0
 
     def _right_face_grasp(self, other, contacts, block_rotation):
         """Approach normal to a side, closing across the adjacent pair of faces."""
@@ -475,6 +601,8 @@ class SkillExecutor:
                                     self.receiver_angle)
         if paths is None:
             raise PlanningFailure('no feasible face-aligned right grasp')
+        if self.receiver_angle:
+            self._check_receiver_gap(paths[0], paths[1], 'receiver_gap_m')
         self._execute_receiver_paths(*paths)
         self.handover_transfer_diagnostics['phase'] = 'close_right'
         self._move(self.task.close_gripper(other))
@@ -489,6 +617,9 @@ class SkillExecutor:
         diag.update(phase="plan_receiver", joint_travel_limit_deg=180., face_attempts=attempts, receiving_point=center.tolist(),
                     block_rotation_before=block_rotation.tolist())
         constraint = [1, 1, 1, 0, 0, 0]
+        options = []
+        names = list(robot.right_arm_joints_name)
+        wrist = names.index('fr_joint5') if 'fr_joint5' in names else None
         for face, forward in self._face_approaches(block_rotation, angle):
             # The tool's Y axis is the axis of the two prismatic finger joints.
             lateral = np.cross(forward, block_rotation[:, 2])
@@ -513,10 +644,20 @@ class SkillExecutor:
                 approach = robot.right_plan_path(goal, last_qpos=qpos, constraint_pose=constraint)
                 if not self._check_arm_path(approach, qpos[indices], attempt, 'approach'):
                     continue
+                bend = 0.
+                if wrist is not None:
+                    bend = max(float(np.rad2deg(np.abs(p['position'][:, wrist]).max()))
+                               for p in (path, approach))
+                score = sum(attempt['pre_travel_deg']) + sum(attempt['approach_travel_deg']) + bend
+                attempt.update(peak_wrist_bend_deg=bend, score_deg=score)
+                options.append((score, attempt, jaw, forward, (path, approach, goal, constraint, indices)))
+            if options:
+                score, attempt, jaw, forward, paths = min(options, key=lambda item: item[0])
+                attempt['selected'] = True
                 diag.update(approach_mode='face_aligned', direction_world=forward.tolist(),
-                            jaw_world=jaw.tolist(), jaw_axis_local=1 - face,
+                            jaw_world=jaw.tolist(), jaw_axis_local=1 - face, score_deg=score,
                             elevation_deg=float(np.degrees(np.arcsin(np.clip(forward[2], -1, 1)))))
-                return path, approach, goal, constraint, indices
+                return paths
         return None
 
     def _left_grip_projection(self, box, axis):
@@ -527,7 +668,7 @@ class SkillExecutor:
     def execute(self, action):
         action = validate_actions([action])[0]
         name = action['skill']
-        if name not in ('wait', 'handover_transfer'):
+        if name not in ('wait', 'check_grasp', 'handover_transfer'):
             self.handover_ready = False
         args = {key: action.get(key, spec[0]) for key, spec in NUMERIC[name].items()}
         task, arm = self.task, self.arm
@@ -541,7 +682,7 @@ class SkillExecutor:
             horizontal_on_table = abs(rotation[2, 2]) < 0.45 and abs(bottom - table_height) < 0.015
             self.horizontal_left_grasp = False
             left_flat = horizontal_on_table and str(arm) == 'left'
-            mode = action.get('contact', 'nearest' if left_flat else 'side')
+            mode = action.get('contact', 'side')
             groups = {'side': [0, 1, 2, 3], 'end': [4, 5, 6, 7]}
             order = [mode]
             if mode == 'nearest':
@@ -554,6 +695,7 @@ class SkillExecutor:
                     order = order[:1]
                 self.grasp_search_diagnostics.update(requested_contact=mode, gripper_to_contact_m=distances)
             self.grasp_search_diagnostics['attempted_groups'] = []
+            self._grasp_paths = None
             for group in order:
                 self.grasp_search_diagnostics['attempted_groups'].append(group)
                 try:
@@ -565,9 +707,18 @@ class SkillExecutor:
                     continue
                 # Only retry before motion, never after partial execution.
                 self.grasp_search_diagnostics['selected_contact_group'] = group
-                self._move(grasp)
+                if self._grasp_paths:
+                    self._run_chain(self._grasp_paths, self.grasp_search_diagnostics)
+                    self._move((arm, [a for a in grasp[1] if a.action != 'move']))
+                else:
+                    self._move(grasp)
                 self.horizontal_left_grasp = left_flat
                 break
+        elif name == 'check_grasp':
+            if not self.check_grasp():
+                raise RuntimeError('bilateral contact not confirmed')
+        elif name == 'single_finger_hook':
+            self._single_finger_hook(**args)
         elif name == 'small_end_grasp':
             self._small_end_grasp(**args)
         elif name == 'align_held_x':
@@ -587,6 +738,9 @@ class SkillExecutor:
                     self.x_alignment_diagnostics['grip_axis_offset_m'] = grip
                     if not abs(grip) > 1e-6:
                         raise PlanningFailure('cannot distinguish held end for x-alignment')
+                if abs(axis[0]) >= np.cos(np.deg2rad(30)) and (not left or grip * axis[0] > 1e-6):
+                    self.x_alignment_diagnostics.update(skipped=True, selected_yaw_deg=0.)
+                    return
                 yaws = []
                 for target_angle in (0, -15, 15, -25, 25):
                     yaw = (np.deg2rad(target_angle) - axis_yaw + np.pi / 2) % np.pi - np.pi / 2
@@ -596,11 +750,6 @@ class SkillExecutor:
                 offsets += [np.array([radius * np.cos(angle), radius * np.sin(angle), 0.0])
                             for radius in (0.02, 0.04)
                             for angle in np.arange(8) * np.pi / 4]
-                robot = task.robot
-                side = str(arm)
-                entity = getattr(robot, f'{side}_entity')
-                plan = getattr(robot, f'{side}_plan_path')
-                qpos = np.asarray(entity.get_qpos()).copy()
                 selected = None
                 for yaw in yaws:
                     rotation = t3d.axangles.axangle2mat([0, 0, 1], yaw)
@@ -613,22 +762,21 @@ class SkillExecutor:
                         rotation @ t3d.quaternions.quat2mat(ee[3:])).tolist()
                     for offset in offsets:
                         target = (target_position + offset).tolist() + target_quat
-                        result = plan(target, last_qpos=qpos.copy())
-                        status = str(result.get('status'))
-                        self.x_alignment_diagnostics['candidates'].append(
-                            {'yaw_deg': float(np.degrees(yaw)), 'target_axis_x_angle_deg': float(angle),
-                             'center_offset_m': offset.tolist(), 'status': status})
-                        if status == 'Success':
-                            selected = (target, yaw, offset)
+                        row = dict(yaw_deg=float(np.degrees(yaw)), target_axis_x_angle_deg=float(angle),
+                                   center_offset_m=offset.tolist())
+                        self.x_alignment_diagnostics['candidates'].append(row)
+                        paths = self._plan_chain([('status', target, None)], row)
+                        if paths:
+                            selected = (target, yaw, offset, paths)
                             break
                     if selected is not None:
                         break
                 if selected is None:
                     raise PlanningFailure('no feasible x-alignment target satisfying orientation and center offset constraints')
-                target, yaw, offset = selected
+                target, yaw, offset, paths = selected
                 self.x_alignment_diagnostics.update(target_ee_pose=target,
                     selected_yaw_deg=float(np.degrees(yaw)), selected_center_offset_m=offset.tolist())
-                self._move((arm, [Action(arm, 'move', target_pose=target)]))
+                self._run_chain(paths, self.x_alignment_diagnostics)
             finally:
                 box = task.box.get_pose()
                 self.x_alignment_diagnostics['box_after'] = np.asarray(box.p).tolist()
@@ -688,6 +836,8 @@ class SkillExecutor:
                 axis = t3d.quaternions.quat2mat(box.q)[:, 2]
                 if not self._left_grip_projection(box, axis) * axis[0] > 1e-6:
                     raise RuntimeError('right-side grip required before adjustment; use align_held_x')
+                if abs(axis[0]) < np.cos(np.deg2rad(30)):
+                    raise RuntimeError('X angle above 30 degrees; use align_held_x')
             self._handover_adjust(**args)
         elif name == 'handover_transfer':
             self.handover_transfer_diagnostics = {}
@@ -740,23 +890,8 @@ class SkillExecutor:
                 set_block_obstacle(task, arm, False)
             diag['phase'] = 'complete'
         elif name == 'handover':
-            from collision import set_block_obstacle
-            other = arm.opposite
-            self._move(task.place_actor(task.box, target_pose=task.block_middle_pose,
-                arm_tag=arm, functional_point_id=0, pre_dis=0, dis=0,
-                is_open=False, constrain='free'))
-            grasp = task.grasp_actor(task.box, arm_tag=other, pre_grasp_dis=0.10,
-                grasp_dis=0.0, contact_point_id=[4, 5, 6, 7])
-            # Avoid the block while reaching the pre-grasp pose; the final
-            # approach and closing must be allowed to make intended contact.
-            set_block_obstacle(task, other, True)
-            try:
-                self._move((grasp[0], [grasp[1][0]]))
-            finally:
-                set_block_obstacle(task, other, False)
-            self._move((grasp[0], grasp[1][1:]))
-            self._move(task.open_gripper(arm))
-            self._move(task.move_by_displacement(arm, z=0.1, move_axis='arm'))
+            self.execute({'skill': 'handover_adjust'})
+            self.execute({'skill': 'handover_transfer'})
         elif name == 'place':
             self._place(args['yaw_offset_deg'])
 

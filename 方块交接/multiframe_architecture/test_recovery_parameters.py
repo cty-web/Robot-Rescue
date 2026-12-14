@@ -15,7 +15,77 @@ with patch.dict(sys.modules, {'envs': envs, 'envs.utils': utils}):
     from skills import PlanningFailure, SkillExecutor, validate_actions
 
 
+def fake_entity():
+    return SimpleNamespace(get_qpos=lambda: np.zeros(6), get_active_joints=lambda: [
+        SimpleNamespace(get_name=lambda i=i: str(i)) for i in range(6)])
+
+
+def fake_path():
+    return dict(status='Success', position=np.zeros((1, 6)), velocity=np.zeros((1, 6)))
+
+
 class RecoveryParameterTest(unittest.TestCase):
+    def test_default_side_and_explicit_nearest(self):
+        from unittest.mock import Mock
+        task = SimpleNamespace(
+            box=SimpleNamespace(config={'scale':[.03,.03,.1]},
+                get_pose=lambda: SimpleNamespace(p=np.array([0.,0.,.77]),q=[2**-.5,0,2**-.5,0]),
+                get_contact_point=lambda i, mode: [.07 if i==0 else -.07,0,.77]),
+            robot=SimpleNamespace(get_left_tcp_pose=lambda:[-.3,0.,.9]),
+            table=SimpleNamespace(get_pose=lambda:SimpleNamespace(p=[0.,0.,.74])))
+        e=SkillExecutor(task,'left')
+        with patch.object(e,'_plan_grasp_group',return_value=('left',[])), patch.object(e,'_move'):
+            e.execute(dict(skill='grasp',target='current_target'))
+            self.assertEqual(e.grasp_search_diagnostics['selected_contact_group'],'side')
+            e.execute(dict(skill='grasp',contact='nearest',target='current_target'))
+            self.assertEqual(e.grasp_search_diagnostics['selected_contact_group'],'end')
+
+    def test_check_grasp_uses_both_fingers_on_target(self):
+        def hit(a,b):
+            return SimpleNamespace(bodies=[SimpleNamespace(entity=SimpleNamespace(name=n)) for n in [a,b]],
+                                   points=[SimpleNamespace(impulse=[.01,0.,0.])])
+        contacts=[hit('box','fl_link7'),hit('fl_link8','table'),hit('box','fr_link8')]
+        e=SkillExecutor(SimpleNamespace(box=SimpleNamespace(actor=SimpleNamespace(name='box')),
+            scene=SimpleNamespace(get_contacts=lambda:contacts)),'left')
+        with self.assertRaisesRegex(RuntimeError,'bilateral'):
+            e.execute(dict(skill='check_grasp'))
+        contacts.append(hit('fl_link8','box'))
+        e.execute(dict(skill='check_grasp'))
+        self.assertTrue(e.grasp_check_diagnostics['bilateral'])
+
+    def test_hook_follows_object_pose_and_rejects_vertical(self):
+        def goals(c,a):
+            return list(SkillExecutor._hook_goals(c,a,.03,35,-1,.013,.16))
+        c=np.array([-.2,.2,.77])
+        a=np.array([1.,0.,0.])
+        R=t3d.euler.euler2mat(0,0,.2)
+        for x,y in zip(goals(c,a),goals(c+.01,-R@a)):
+            np.testing.assert_allclose(y[1][:3], c+.01+R@(x[1][:3]-c))
+        with self.assertRaises(PlanningFailure):
+            goals(c,[0,0,1])
+
+    def test_no_alignment_motion_if_already_correct(self):
+        task=SimpleNamespace(box=SimpleNamespace(get_pose=lambda:SimpleNamespace(p=np.zeros(3),
+            q=[2**-.5,0.,2**-.5,0.])),robot=SimpleNamespace(get_left_tcp_pose=lambda:[.07,0.,0.]),
+            get_arm_pose=lambda arm:[0.,0.,0.,1.,0.,0.,0.])
+        e=SkillExecutor(task,'left')
+        e.execute(dict(skill='align_held_x',target='current_target'))
+        self.assertTrue(e.x_alignment_diagnostics['skipped'])
+
+    def test_stale_chain_never_executes(self):
+        robot=SimpleNamespace(left_entity=fake_entity(),left_arm_joints_name=list('012345'),
+                              left_plan_path=lambda *a,**kw:fake_path())
+        e=SkillExecutor(SimpleNamespace(robot=robot),'left')
+        with self.assertRaisesRegex(PlanningFailure,'stale'):
+            e._run_chain([('pre',np.ones(6),fake_path())],{})
+
+    def test_old_handover_obeys_new_adjustment_failure(self):
+        e=SkillExecutor(SimpleNamespace(),'left')
+        with patch.object(e,'_handover_adjust',side_effect=PlanningFailure('blocked')) as adjust:
+            with self.assertRaisesRegex(PlanningFailure,'blocked'):
+                e.execute(dict(skill='handover'))
+            adjust.assert_called_once()
+
     def test_grasp_nearest_selects_contact_group_by_current_tcp(self):
         class Box:
             config = {'scale': [0.03, 0.03, 0.1]}
@@ -39,6 +109,12 @@ class RecoveryParameterTest(unittest.TestCase):
         self.assertEqual(executor.grasp_search_diagnostics['gripper_to_contact_m'], {'side': 3., 'end': 1.})
 
     def test_front_adjustment_skips_unreachable_receiver_before_motion(self):
+        self._run_front_adjustment(False)
+
+    def test_front_adjustment_switches_angle_after_all_preferred_paths_collide(self):
+        self._run_front_adjustment(True)
+
+    def _run_front_adjustment(self, fallback):
         from unittest.mock import Mock
         class Arm(str):
             opposite = 'right'
@@ -46,7 +122,7 @@ class RecoveryParameterTest(unittest.TestCase):
         fp = SimpleNamespace(p=np.array([0., 0., .9]), q=[0., 1., 0., 0.])
         paths = [dict(status='Success', position=np.array([[bend]]), velocity=np.zeros((1, 1)))
                  for bend in (1.8, .5, .2, 1.2)]
-        robot = SimpleNamespace(left_plan_path=Mock(side_effect=paths), left_arm_joints_name=['fl_joint5'],
+        robot = SimpleNamespace(left_plan_path=Mock(side_effect=paths*2), left_arm_joints_name=['fl_joint5'],
             left_entity=SimpleNamespace(get_qpos=lambda: np.zeros(1),
                 get_active_joints=lambda: [SimpleNamespace(get_name=lambda: 'fl_joint5')]),
             get_left_tcp_pose=lambda: [0., 0., 1.07], get_left_ee_pose=lambda: [0.,0.,1.19,1.,0.,0.,0.])
@@ -60,20 +136,26 @@ class RecoveryParameterTest(unittest.TestCase):
             np.testing.assert_allclose(center, [0.,0.,.93], atol=1e-8)
             np.testing.assert_allclose(predicted.p, box.p, atol=1e-8)
             forward = executor._face_approaches(rotation, angle)[0][1]
-            np.testing.assert_allclose(forward, [-.92387953,.38268343,0.], atol=1e-7)
+            rad = np.deg2rad(angle)
+            np.testing.assert_allclose(forward, [-np.cos(rad), np.sin(rad), 0.], atol=1e-7)
             if rotation[1, 0] < -.9:
                 return None
+            diag['score_deg'] = 1.
             return (paths[1], paths[1])
         def settle(controls):
             self.assertIs(controls['left_arm'], paths[1])
-            box.q = robot.left_plan_path.call_args_list[1].args[0][3:]
+            box.q = robot.left_plan_path.call_args_list[-3].args[0][3:]
             return True
         task.take_dense_action.side_effect = settle
-        with patch.object(executor, '_plan_receiver', side_effect=check):
+        def clear(left, receiver, attempt, shift):
+            return not fallback or attempt['front_angle_deg'] != 22.5
+        with patch.object(executor, '_plan_receiver', side_effect=check), patch.object(executor, '_pair_clear', side_effect=clear):
             executor.execute({'skill':'handover_adjust'})
         self.assertTrue(executor.handover_ready)
         self.assertEqual(executor.handover_adjust_diagnostics['attempts'][2]['rejected'], 'receiver_unreachable')
-        self.assertEqual(executor.handover_adjust_diagnostics['selected_yaw_offset_deg'], 67.5)
+        selected = 15. if fallback else 22.5
+        self.assertEqual(executor.handover_adjust_diagnostics['selected_front_angle_deg'], selected)
+        self.assertEqual(executor.handover_adjust_diagnostics['selected_yaw_offset_deg'], 90.-selected)
         task.take_dense_action.assert_called_once()
         task.box.get_functional_point.assert_called_with(0, 'pose')
         task.box.get_contact_point.assert_called_with(4, 'list')
@@ -384,7 +466,7 @@ class RecoveryParameterTest(unittest.TestCase):
         calls = []
         def plan(target, last_qpos, constraint_pose):
             calls.append((last_qpos.copy(), constraint_pose))
-            return {'status': 'Success', 'position': [[.25]]}
+            return {'status': 'Success', 'position': [[.25]], 'velocity': [[0.]]}
         robot = SimpleNamespace(left_arm_joints_name=['joint'], left_plan_path=plan,
             left_entity=SimpleNamespace(get_qpos=lambda: np.zeros(1),
                 get_active_joints=lambda: [SimpleNamespace(get_name=lambda: 'joint')]))
@@ -396,7 +478,7 @@ class RecoveryParameterTest(unittest.TestCase):
         self.assertEqual(calls[1][0][0], .25)
         self.assertEqual(calls[1][1], constraint)
 
-    def test_flat_default_prefers_near_then_retries_before_motion_only(self):
+    def test_flat_explicit_nearest_retries_before_motion_only(self):
         q = [2 ** -.5, 0., 2 ** -.5, 0.]
         task = SimpleNamespace(
             box=SimpleNamespace(config={'scale': [.03, .03, .1]},
@@ -406,7 +488,7 @@ class RecoveryParameterTest(unittest.TestCase):
             table=SimpleNamespace(get_pose=lambda: SimpleNamespace(p=[0., 0., .74])),
             grasp_actor=lambda *a, **kw: ('left', [SimpleNamespace(action='move', target_pose=[0, 0, 1, *q])]))
         executor = SkillExecutor(task, 'left')
-        action = {'skill': 'grasp', 'target': 'current_target'}
+        action = {'skill': 'grasp', 'target': 'current_target', 'contact': 'nearest'}
         with patch.object(executor, '_grasp_path_available', side_effect=[True, False, True, True]), \
              patch.object(executor, '_search_downward_grasp', side_effect=PlanningFailure()), \
              patch.object(executor, '_move') as move:
@@ -428,8 +510,9 @@ class RecoveryParameterTest(unittest.TestCase):
                 box=SimpleNamespace(get_pose=lambda: SimpleNamespace(p=np.zeros(3),
                     q=[2 ** -.5, 0., sign * 2 ** -.5, 0.])),
                 robot=SimpleNamespace(get_left_tcp_pose=lambda: [-.06, 0., 0.],
-                    left_entity=SimpleNamespace(get_qpos=lambda: np.zeros(6)),
-                    left_plan_path=lambda *a, **kw: {'status': 'Success'}),
+                    left_entity=fake_entity(), left_arm_joints_name=list('012345'),
+                    left_plan_path=lambda *a, **kw: fake_path()),
+                left_joint_path=[], take_dense_action=lambda controls: True,
                 get_arm_pose=lambda arm: [-.06, 0., .12, 1., 0., 0., 0.])
             executor = SkillExecutor(task, 'left')
             with patch.dict(SkillExecutor.execute.__globals__, {'Action': lambda *a, **kw: kw}), \
@@ -445,18 +528,20 @@ class RecoveryParameterTest(unittest.TestCase):
                 self.target_pose = target_pose
         class Robot:
             def get_left_tcp_pose(self): return [0., -.06, 1.]
-            left_entity = SimpleNamespace(get_qpos=lambda: np.zeros(6))
+            left_entity = fake_entity()
+            left_arm_joints_name = list("012345")
             def __init__(self): self.targets = []
             def left_plan_path(self, pose, **kwargs):
                 self.targets.append(pose)
-                return {'status': 'Success' if len(self.targets) == 2 else 'Fail'}
+                return fake_path() if len(self.targets) == 2 else {'status':'Fail'}
         class Task:
             plan_success = True
             robot = Robot()
             box = SimpleNamespace(get_pose=lambda: SimpleNamespace(
                 p=np.array([0., 0., 1.]), q=[2 ** -0.5, 2 ** -0.5, 0., 0.]))
             def get_arm_pose(self, arm): return [0.1, 0., 1., 1., 0., 0., 0.]
-            def move(self, action):
+            left_joint_path = []
+            def take_dense_action(self, action):
                 self.action = action
                 self.box.get_pose = lambda: SimpleNamespace(p=np.array([.02, 0., 1.]),
                     q=[2 ** -.5, 0., 2 ** -.5, 0.])
@@ -472,12 +557,13 @@ class RecoveryParameterTest(unittest.TestCase):
         np.testing.assert_allclose(task.robot.targets[1][:3],
                                    np.asarray(task.robot.targets[0][:3]) + [0.02, 0., 0.])
         np.testing.assert_allclose(task.robot.targets[1][3:], task.robot.targets[0][3:])
-        self.assertEqual(task.action[1][0].target_pose, task.robot.targets[1])
+        self.assertIs(task.action['left_arm'], task.left_joint_path[0])
 
     def test_alignment_reports_failure_when_all_offsets_fail(self):
         class Robot:
             def get_left_tcp_pose(self): return [0., -.06, 1.]
-            left_entity = SimpleNamespace(get_qpos=lambda: np.zeros(6))
+            left_entity = fake_entity()
+            left_arm_joints_name = list("012345")
             def left_plan_path(self, pose, **kwargs): return {'status': 'Fail'}
         class Task:
             robot = Robot()
@@ -536,7 +622,7 @@ class RecoveryParameterTest(unittest.TestCase):
     def test_side_grasp_searches_and_executes_downward_candidate(self):
         class FakeAction:
             def __init__(self, arm, action, target_pose=None, **kwargs):
-                self.action, self.target_pose = action, target_pose
+                self.action, self.target_pose, self.args = action, target_pose, kwargs
         class Joint:
             def __init__(self, name): self.name = name
             def get_name(self): return self.name
@@ -552,7 +638,7 @@ class RecoveryParameterTest(unittest.TestCase):
                 return [[0., 0., 1., *q]]
             def left_plan_path(self, pose, **kwargs):
                 self.calls.append(kwargs)
-                return {'status': 'Success', 'position': np.zeros((1, 6))}
+                return fake_path()
         class Box:
             config = {'scale': [0.03, 0.03, 0.1]}
             def get_pose(self):
@@ -567,6 +653,8 @@ class RecoveryParameterTest(unittest.TestCase):
             moved = None
             def grasp_actor(self, *args, **kwargs):
                 return ('left', [SimpleNamespace(action='move', target_pose=[0., 0., .77, 1., 0., 0., 0.])])
+            left_joint_path = []
+            def take_dense_action(self, controls): return True
             def move(self, action):
                 self.moved = action
                 return True
@@ -575,8 +663,9 @@ class RecoveryParameterTest(unittest.TestCase):
             executor = SkillExecutor(task, 'left')
             executor.execute({'skill': 'grasp', 'target': 'current_target', 'contact': 'side'})
         self.assertEqual(executor.grasp_search_diagnostics['result'], 'found')
-        self.assertEqual(task.moved[1][0].target_pose[2], 1.)
-        self.assertAlmostEqual(task.moved[1][1].target_pose[2], .93)
+        self.assertEqual(len(task.left_joint_path), 2)
+        self.assertEqual(len(task.robot.calls), 2)
+        self.assertEqual(task.moved[1][0].action, 'close')
         self.assertIn('constraint_pose', task.robot.calls[1])
 
     def test_tabletop_horizontal_grasp_allows_top_down(self):

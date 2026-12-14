@@ -49,6 +49,52 @@ class FakeTask:
 
 
 class FeedbackTest(unittest.TestCase):
+    def run_failure_case(self, failed, initial=None, hook=False):
+        calls=[]
+        class Executor:
+            def __init__(self,task,arm):
+                self.task=task
+                self.small_end_alignment=[]
+                self.hook_diagnostics={}
+            def hook_available(self):
+                return hook
+            def execute(self,action):
+                name=action['skill']
+                calls.append(name)
+                self.task.scene.step()
+                if hook and name == 'small_end_grasp' and calls.count(name) == 1:
+                    raise controller.NoSmallEndPath('no path')
+                if name in failed:
+                    raise controller.PlanningFailure('mock failure')
+        class Monitor:
+            def decide(self, frames,stage,action,history):
+                if initial and action['type']=='initial_observation':
+                    return dict(status='recover',actions=initial,resume='retry_stage',evidence='')
+                return dict(status='uncertain',actions=[],resume='continue',evidence='',visible_failure=False)
+        with tempfile.TemporaryDirectory() as d, patch.object(controller,'setup',return_value=FakeTask()), \
+             patch.object(controller,'SkillExecutor',Executor), patch.object(controller.FrameScene,'capture_video',lambda s:None):
+            r=controller.run_episode(3,Monitor(),Path(d),initial_disturbance=False,frame_count=3,sample_every=1)
+        return calls,r['stop_reason']
+
+    def test_automatic_hook_retries_before_running_pull(self):
+        calls,stop=self.run_failure_case([], [
+            dict(skill='small_end_grasp',target='current_target'),
+            dict(skill='pull_toward_camera',target='current_target',distance_m=.15)],hook=True)
+        self.assertEqual(calls[:5], ['small_end_grasp','single_finger_hook','small_end_grasp',
+                                    'pull_toward_camera','grasp'])
+        self.assertEqual(stop, 'stages_completed')
+
+    def test_failed_prerequisites_block_uncertain_advance(self):
+        self.assertEqual(self.run_failure_case(['grasp']),(['grasp'],'grasp_failed'))
+        self.assertEqual(self.run_failure_case(['lift','check_grasp']),
+                         (['grasp','lift','check_grasp'],'lift_failed'))
+        self.assertEqual(self.run_failure_case(['lift']),
+                         (['grasp','lift','check_grasp','pull_toward_camera','lift'],'lift_failed'))
+        self.assertEqual(self.run_failure_case(['small_end_grasp'],[
+            dict(skill='small_end_grasp',target='current_target'),
+            dict(skill='pull_toward_camera',target='current_target',distance_m=.15)]),
+            (['small_end_grasp'],'small_end_grasp_failed'))
+
     def test_scene_a_supplies_actual_axis_angle_after_lift(self):
         task = FakeTask()
         task.box.get_pose = lambda: SimpleNamespace(p=[-0.1, 0, 0],

@@ -20,7 +20,7 @@ import cv2
 from PIL import Image, ImageDraw
 from envs.handover_block import handover_block
 from envs.utils import ArmTag
-from skills import PlanningFailure, SkillExecutor, validate_actions
+from skills import NoSmallEndPath, PlanningFailure, SkillExecutor, validate_actions
 
 
 class EpisodeStop(Exception):
@@ -211,6 +211,8 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
         scene.capture()
         while len(scene.frames) < frame_count:
             scene.step()
+        auto_used = set()
+
         def execute_skill(action):
             # Save the starting frame separately from the rolling window so it
             # cannot be displaced by a long skill's intermediate samples.
@@ -218,11 +220,13 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
             start = len(scene.frame_records) - 1
             error = None
             error_code = None
+            no_small_end_path = False
             try:
                 executor.execute(action)
             except EpisodeStop:
                 raise
             except Exception as exc:
+                no_small_end_path = isinstance(exc, NoSmallEndPath)
                 error = f'{type(exc).__name__}: {exc}'
                 error_code = 'planning_failed' if isinstance(exc, PlanningFailure) else 'execution_error'
                 # A new plan starts from the current physical state; this does
@@ -268,8 +272,13 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
                 label['block_axis_world'] = axis.tolist()
                 label['block_axis_x_angle_deg'] = float(np.degrees(np.arccos(np.clip(abs(axis[0]), 0, 1))))
             skill_record = {'action': label, 'physics_step': scene.steps, 'frames': [p.name for p in before + [marked]]}
+            if action['skill'] == 'single_finger_hook':
+                skill_record['hook'] = executor.hook_diagnostics
+            if action['skill'] == 'check_grasp':
+                skill_record['contact_check'] = getattr(executor, 'grasp_check_diagnostics', {})
             if action['skill'] == 'small_end_grasp':
                 skill_record['height_alignment'] = executor.small_end_alignment
+                skill_record['no_small_end_path'] = no_small_end_path
             if action['skill'] == 'grasp':
                 skill_record['grasp_search'] = getattr(executor, 'grasp_search_diagnostics', {})
             if action['skill'] == 'retreat_gripper':
@@ -285,8 +294,36 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
             record['skills'].append(skill_record)
             return label, before + [marked]
 
-        def execute_and_observe(action, lift_action=None):
+        def execute_with_recovery(action):
+            name = action['skill']
+            if name == 'single_finger_hook':
+                auto_used.add('small_end_grasp')
             label, frames = execute_skill(action)
+            if (label.get('error_code') != 'planning_failed' or str(arm) != 'left'
+                    or name in auto_used or record['recoveries'] >= max_recoveries):
+                return label, frames
+            if name == 'lift':
+                check, _ = execute_skill({'skill': 'check_grasp'})
+                if not check['skill_completed']:
+                    return label, frames
+                recovery = {'skill': 'pull_toward_camera', 'target': 'current_target', 'distance_m': .14}
+            elif (name == 'small_end_grasp' and record['skills'][-1]['no_small_end_path']
+                  and executor.hook_available()):
+                recovery = {'skill': 'single_finger_hook', 'target': 'current_target'}
+            else:
+                return label, frames
+            auto_used.add(name)
+            record['recoveries'] += 1
+            recovery_label, frames = execute_skill(recovery)
+            if not recovery_label['skill_completed']:
+                recovery_label['automatic_recovery'] = recovery['skill']
+                return recovery_label, frames
+            retry, frames = execute_skill(action)
+            retry['automatic_recovery'] = recovery['skill']
+            return retry, frames
+
+        def execute_and_observe(action, lift_action=None):
+            label, frames = execute_with_recovery(action)
             final_action = action['skill'] == 'place' and current_stage == 'place'
             if final_action:
                 label['final_action'] = True
@@ -294,7 +331,7 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
             if action['skill'] == 'grasp' and label['skill_completed'] and not rotate_before_lift:
                 # A grasp alone cannot establish a stable hold: lift first.
                 lift = lift_action or default_lift
-                label, frames = execute_skill(lift)
+                label, frames = execute_with_recovery(lift)
                 label['grasp_probe'] = True
                 probed = label['skill_completed']
             elif action['skill'] in ('handover', 'handover_transfer') and label['skill_completed']:
@@ -308,10 +345,10 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
                     label['after_skill'] = action['skill']
             try:
                 result = observe(label, frames)
-                if action['skill'] in ('align_held_x', 'handover_adjust', 'handover_transfer') and not label['skill_completed']:
+                if not label['skill_completed'] and not final_action:
                     # A failed prerequisite cannot silently advance to the
                     # next stage, even if the monitor gives no recovery.
-                    raise EpisodeStop(action['skill'] + '_failed')
+                    raise EpisodeStop(label['skill'] + '_failed')
                 if final_action:
                     if not label['skill_completed']:
                         # Failed execution may recover only by an explicit
@@ -321,6 +358,10 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
                     return None, probed
                 return result, probed
             except RecoveryRequested as request:
+                if not label['skill_completed']:
+                    # A failed prerequisite cannot be skipped by a generic next_stage.
+                    request.decision = dict(request.decision, resume='retry_stage')
+                    request.decision['_failed_skill'] = label['skill']
                 request.grasp_probe = probed
                 raise
         stages = [('grasp', default_grasp)]
@@ -334,6 +375,7 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
         if not end_after_adjust and not end_after_lift:
             stages += [('handover_transfer', {'skill': 'handover_transfer'}), ('place', {'skill': 'place'})]
         index, pending = 0, None
+        alignment_scheduled = rotate_before_lift or rotate_after_lift
         try:
             observe({'type': 'initial_observation'}, list(scene.frames))
         except RecoveryRequested as request:
@@ -346,6 +388,7 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
                 record['recoveries'] += 1
                 decision, pending = pending, None
                 actions = validate_actions(decision['actions'])
+                failed_skill = decision.get('_failed_skill')
                 try:
                     i, probed = 0, False
                     while i < len(actions):
@@ -364,7 +407,16 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
                         continue
                     if followup['status'] != 'uncertain':
                         resume = followup.get('resume', resume)
-                    if probed and index < 2 and resume != 'retry_stage':
+                    if failed_skill:
+                        # Resume only when an explicit replacement has completed.
+                        done = [item['skill'] for item in actions]
+                        if probed and index < 2:
+                            index = 2
+                        elif failed_skill == current_stage and failed_skill in done:
+                            index += 1
+                        elif failed_skill == 'lift' and current_stage == 'grasp' and 'lift' in done:
+                            index = 2
+                    elif probed and index < 2 and resume != 'retry_stage':
                         index = 2
                     elif resume == 'next_stage':
                         index += 1
@@ -372,6 +424,11 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
                     if getattr(request, 'grasp_probe', False) and index < 2 and request.decision.get('resume') != 'retry_stage':
                         index = 2
                     pending = request.decision
+                continue
+            if (current_stage == 'handover_adjust' and not alignment_scheduled
+                    and getattr(executor, 'horizontal_left_grasp', False)):
+                stages.insert(index, ('align_held_x', {'skill': 'align_held_x', 'target': 'current_target'}))
+                alignment_scheduled = True
                 continue
             entry = {'stage': current_stage, 'start_step': scene.steps}
             record['stages'].append(entry)
