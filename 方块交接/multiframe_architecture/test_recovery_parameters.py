@@ -25,6 +25,63 @@ def fake_path():
 
 
 class RecoveryParameterTest(unittest.TestCase):
+    def test_compound_parameter_validation(self):
+        for actions in ([dict(skill='recover_far_object', hook_distance_m=.21)],
+                        [dict(skill='recover_grasp_unreachable', approach_angle_deg=-1)],
+                        [dict(skill='recover_lift_unreachable', pull_distance_m=True)],
+                        [dict(skill='recover_far_object'), dict(skill='wait')]):
+            with self.assertRaises(ValueError):
+                validate_actions(actions)
+
+    def test_retry_uses_actual_angle_and_preserves_initial_parameters(self):
+        executor = SkillExecutor(None, 'left')
+        previous = dict(skill='handover_adjust', front_angle_deg=22.5)
+        executor.receiver_angle = 15.
+        retry = executor.retry_adjustment(previous, 'receiver_missed')
+        self.assertEqual(retry['front_angle_deg'], 30.)
+        executor.receiver_angle = 30.
+        shifted = executor.retry_adjustment(retry, 'grippers_close')
+        self.assertEqual(shifted['front_angle_deg'], 10.)
+        self.assertEqual(shifted['left_shift_m'], .02)
+        self.assertEqual(executor.failed_receiver_angles, {15., 30.})
+        self.assertEqual(previous['front_angle_deg'], 22.5)
+        executor.retry_adjustment(shifted, 'tilted')
+        self.assertTrue(executor.vertical_only)
+        self.assertEqual(executor.retry_adjustment(shifted, 'giver_slip'), shifted)
+        self.assertFalse(executor.vertical_only)
+
+    def test_drop_settle_requires_stable_support_and_clear_fingers(self):
+        from unittest.mock import Mock
+        def contact(name):
+            return SimpleNamespace(bodies=[SimpleNamespace(entity=SimpleNamespace(name=n))
+                                           for n in ('box', name)])
+        contacts = []
+        scene = SimpleNamespace(step=Mock(), get_contacts=lambda: contacts)
+        pose = SimpleNamespace(p=[0., 0., .8], q=[1., 0., 0., 0.])
+        box = SimpleNamespace(actor=SimpleNamespace(name='box'), get_pose=lambda: pose)
+        executor = SkillExecutor(SimpleNamespace(scene=scene, box=box, table=SimpleNamespace(name='table')), 'left')
+        with self.assertRaises(PlanningFailure):
+            executor._wait_for_table()
+        contacts.extend([contact('table'), contact('fr_link7')])
+        with self.assertRaises(PlanningFailure):
+            executor._wait_for_table()
+        contacts.pop()
+        scene.step.reset_mock()
+        executor._wait_for_table()
+        self.assertEqual(scene.step.call_count, 75)
+        # Persistent small motion (3 mm across 50 steps) may pass.
+        scene.step.side_effect = lambda: pose.p.__setitem__(0, pose.p[0] + .00006)
+        executor._wait_for_table()
+        self.assertAlmostEqual(executor.last_table_wait['samples'][-1]['instability'], .75)
+        # Reject rotation alone even when the position stays still.
+        scene.step.side_effect = lambda: setattr(pose, 'q', t3d.quaternions.axangle2quat(
+            [0., 1., 0.], np.deg2rad(.12 * scene.step.call_count)))
+        with self.assertRaisesRegex(PlanningFailure, 'motion_above_limit'):
+            executor._wait_for_table()
+        scene.step.side_effect = lambda: pose.p.__setitem__(0, pose.p[0] + .001)
+        with self.assertRaises(PlanningFailure):
+            executor._wait_for_table()
+
     def test_default_side_and_explicit_nearest(self):
         from unittest.mock import Mock
         task = SimpleNamespace(
@@ -243,6 +300,33 @@ class RecoveryParameterTest(unittest.TestCase):
             self.assertFalse(SkillExecutor._check_arm_path(path, np.zeros(1), log, 'pre'))
             self.assertIn('pre_failure', log)
 
+    def test_transfer_uses_correct_arm_at_each_checkpoint(self):
+        class Arm(str):
+            opposite = 'right'
+        events = []
+        task = SimpleNamespace(open_gripper=lambda arm, pos=1.: ('open', arm, pos),
+                               move_by_displacement=lambda arm, **kw: ('retreat', arm))
+        executor = SkillExecutor(task, Arm('left'))
+        executor._move = events.append
+        collision = types.ModuleType('collision')
+        collision.set_block_obstacle = lambda task, arm, enabled: events.append(('obstacle', arm, enabled))
+        with patch.dict(sys.modules, {'collision': collision}):
+            executor.handover_transfer_diagnostics = dict(phase='receiver_closed')
+            executor.withdraw_receiver()
+            self.assertEqual(events, [('open', 'right', 1.), ('obstacle', 'right', True),
+                                      ('retreat', 'right'), ('obstacle', 'right', False)])
+            with self.assertRaises(RuntimeError):
+                executor.finish_handover()
+            events.clear()
+            executor.handover_transfer_diagnostics = dict(phase='receiver_closed')
+            executor.partial_release()
+            self.assertEqual(events, [('open', 'left', .5)])
+            with self.assertRaises(RuntimeError):
+                executor.withdraw_receiver()
+            executor.finish_handover()
+            self.assertEqual(events[1:], [('open', 'left', 1.), ('obstacle', 'left', True),
+                                          ('retreat', 'left'), ('obstacle', 'left', False)])
+
     def test_handover_retreat_uses_left_block_obstacle_and_cleans_up(self):
         class Arm(str):
             @property
@@ -356,6 +440,14 @@ class RecoveryParameterTest(unittest.TestCase):
         self.assertIs(task.moved['left_arm'], task.left_joint_path[0])
         self.assertIsNone(task.moved['right_arm'])
         self.assertTrue(executor.handover_ready)
+
+        task.robot.calls = 0
+        retry = executor.retry_adjustment(dict(skill='handover_adjust', front_angle_deg=0.), 'tilted')
+        with self.assertRaises(PlanningFailure):
+            executor.execute(retry)
+        self.assertEqual(task.robot.calls, 1)
+        self.assertFalse(executor.handover_ready)
+        self.assertEqual(len(task.left_joint_path), 1)
 
     def test_handover_adjustment_rejects_failed_plans_and_actual_tilt(self):
         class Joint:

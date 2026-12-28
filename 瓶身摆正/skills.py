@@ -8,8 +8,24 @@ import math
 
 PARAMETERS = {
     "grasp": {"pre_grasp_distance_m": (0.1, 0.02, 0.15),
-              "grasp_distance_m": (0.0, 0.0, 0.05)},
+              "grasp_distance_m": (0.0, 0.0, 0.05),
+              "approach_angle_deg": (None, 0.0, 90.0)},
+    "rotate_hook": {"offset_fraction": (.8, .5, .88),
+                    "rotation_deg": (45., 5., 90.),
+                    "approach_angle_deg": (35., 20., 55.),
+                    "angular_speed_deg_s": (15., 5., 30.)},
+    "pivot_bottle": {"offset_fraction": (.8, .5, .88),
+                     "distance_m": (.08, .02, .16),
+                     "approach_angle_deg": (35., 20., 55.)},
+    "dual_finger_hook": {"distance_m": (0.14, 0.02, 0.20),
+                         "approach_angle_deg": (35., 20., 55.),
+                         "speed_m_s": (.025, .01, .06), "hold_steps": (250, 1, 1000)},
+    "single_finger_hook": {"distance_m": (0.14, 0.02, 0.20),
+                           "approach_angle_deg": (35., 20., 55.)},
+    "pull_toward_camera": {"distance_m": (0.14, 0.01, 0.20)},
+    "retreat_gripper": {"distance_m": (0.10, 0.02, 0.20)},
     "lift": {"distance_m": (0.1, 0.02, 0.2)},
+    "retract_held": {"distance_m": (0.14, 0.01, 0.2)},
     "move_by": {"x_m": (0.0, -0.2, 0.2), "y_m": (0.0, -0.2, 0.2),
                 "z_m": (0.0, -0.2, 0.2)},
     "open_gripper": {"position": (1.0, 0.0, 1.0)},
@@ -19,7 +35,7 @@ PARAMETERS = {
                          "distance_m": (0.02, 0.0, 0.05)},
     "wait": {"steps": (125, 1, 1000)},
 }
-TARGETED = {"grasp", "lift", "adjust_to_target"}
+TARGETED = {"rotate_hook", "pivot_bottle", "dual_finger_hook", "single_finger_hook", "pull_toward_camera", "retreat_gripper", "grasp", "lift", "retract_held", "adjust_to_target"}
 MAX_ACTIONS = 8
 
 
@@ -39,6 +55,20 @@ def validate_actions(actions):
         if not isinstance(name, str) or name not in PARAMETERS:
             raise ValueError("unknown skill")
         allowed = {"skill", *PARAMETERS[name]}
+        if name in ("pivot_bottle", "rotate_hook"):
+            allowed.add("end")
+            if action.get("end", "bottom") not in ("bottom", "cap"):
+                raise ValueError("end must be bottom or cap")
+        if name == "rotate_hook":
+            allowed.add("pivot")
+            end = action.get("end", "bottom")
+            opposite = "cap" if end == "bottom" else "bottom"
+            if action.get("pivot", opposite) != opposite:
+                raise ValueError("pivot must be opposite the hooked end")
+        if name == "lift":
+            allowed.add("axis")
+            if action.get("axis", "arm") not in ("arm", "world"):
+                raise ValueError("axis must be arm or world")
         if name in TARGETED:
             allowed.add("target")
             if action.get("target") != "current_target":
@@ -52,14 +82,25 @@ def validate_actions(actions):
             if (isinstance(value, bool) or not isinstance(value, (int, float))
                     or not math.isfinite(value) or not minimum <= value <= maximum):
                 raise ValueError("invalid " + key)
-            if key == "steps" and not isinstance(value, int):
+            if key in ("steps", "hold_steps") and not isinstance(value, int):
                 raise ValueError("steps must be an integer")
+        if name == "grasp" and "approach_angle_deg" in action:
+            if action.get("pre_grasp_distance_m", .1) <= action.get("grasp_distance_m", 0):
+                raise ValueError("pre-grasp distance must exceed grasp distance")
         result.append(dict(action))
     return result
 
 
 class SkillExecutionError(RuntimeError):
     """A skill did not return normally; later skills must not run."""
+
+
+class RecoveryFailure(SkillExecutionError):
+    """Only fixed stage and reason codes may cross the executor boundary."""
+
+    def __init__(self, stage, reason):
+        self.stage, self.reason = stage, reason
+        super().__init__(f"{stage}: {reason}")
 
 
 class SkillExecutor:
@@ -102,12 +143,25 @@ class SkillExecutor:
         task, arm = self.task, self.arm
         if not task.plan_success:
             raise SkillExecutionError("planner is in a failed state")
-        if name == "grasp":
+        if (name in ("rotate_hook", "pivot_bottle", "dual_finger_hook", "single_finger_hook", "pull_toward_camera", "retreat_gripper")
+                or (name == "grasp" and args["approach_angle_deg"] is not None)
+                or (name == "lift" and action.get("axis") == "world")):
+            from bottle_motion import BottleMotion
+            motion = BottleMotion(task, arm)
+            if name in ("pivot_bottle", "rotate_hook"):
+                args["end"] = action.get("end", "bottom")
+            getattr(motion, name)(**args)
+        elif name == "grasp":
             self._move(task.grasp_actor(task.bottle, arm_tag=arm,
                 pre_grasp_dis=args["pre_grasp_distance_m"], grasp_dis=args["grasp_distance_m"]))
         elif name == "lift":
             # Matches adjust_bottle.play_once: arm-axis retreat, not world Z.
             self._move(task.move_by_displacement(arm, z=args["distance_m"], move_axis="arm"))
+        elif name == "retract_held":
+            # A closed command is necessary but does not establish a secure grasp.
+            if not getattr(task, f"is_{arm}_gripper_close")():
+                raise SkillExecutionError("retract_held requires a closed gripper")
+            self._move(task.move_by_displacement(arm, y=-args["distance_m"], move_axis="world"))
         elif name == "move_by":
             self._move(task.move_by_displacement(arm, x=args["x_m"], y=args["y_m"], z=args["z_m"]))
         elif name == "open_gripper":

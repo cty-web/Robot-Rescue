@@ -6,3 +6,7 @@ RoboTwin/
 *.mp4
 .runtime/
 .env
+runs/
+.env.*
+*.key
+*.pem

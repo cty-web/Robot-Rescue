@@ -9,17 +9,24 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ROBOTWIN = ROOT / 'RoboTwin'
+sys.path.insert(0, str(ROOT))
+from gripper_release import GripperRelease, add_release_argument, load_release
 sys.path.insert(0, str(ROBOTWIN))
 
 
 def main():
     parser = argparse.ArgumentParser()
+    add_release_argument(parser)
     parser.add_argument('--seed', type=int, default=1)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
+    config = load_release(args.release_config)
+    release = GripperRelease(config, args.seed) if config else None
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     record = {'task': 'adjust_bottle', 'seed': args.seed, 'mode': 'fixed_original', 'stages': []}
+    if release:
+        record['gripper_release'] = release.report
     task = scene = writer = None
     started = time.monotonic()
     try:
@@ -46,7 +53,10 @@ def main():
                 return getattr(self.original, name)
             def step(self):
                 nonlocal writer
-                self.original.step()
+                if release:
+                    release.step(self.steps, self.original.step)
+                else:
+                    self.original.step()
                 self.steps += 1
                 if self.steps % 25 == 0:
                     task._update_render()
@@ -70,12 +80,16 @@ def main():
         def stage(name, action):
             entry = {'name': name, 'start_step': scene.steps}
             record['stages'].append(entry)
+            if release:
+                release.begin(task,'adjust_to_target' if name == 'adjust' else name,scene.steps)
             try:
                 result = task.move(action())
                 if result is not True or not task.plan_success:
                     raise RuntimeError('motion planning or execution failed')
                 entry['returned'] = True
             finally:
+                if release:
+                    release.end(scene.steps)
                 entry['end_step'] = scene.steps
             capture(name)
         capture('initial')

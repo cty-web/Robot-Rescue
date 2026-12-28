@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "task": "handover_block",
+  "cases": [
+    {"case_id": 1, "scene_seed": 0, "group": "G2", "mask": "black_rgb", "start_step": 650, "duration_steps": 200},
+    {"case_id": 2, "scene_seed": 0, "group": "G3", "stage": "grasp", "skill": "grasp", "arm": "left", "occurrence": 1, "world_offset_m": [0.03, 0, 0]},
+    {"case_id": 3, "scene_seed": 0, "group": "G3", "stage": "handover", "skill": "receiver_closed", "arm": "right", "occurrence": 1, "world_offset_m": [0, -0.03, 0]}
+  ]
+}

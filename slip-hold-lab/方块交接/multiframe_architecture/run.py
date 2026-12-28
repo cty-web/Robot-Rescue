@@ -1,0 +1,46 @@
+"""Run the multiframe monitor and controller for one or more seeds."""
+import argparse
+import getpass
+import os
+from pathlib import Path
+
+from high_level import DeepSeekMonitor
+from model_api import add_model_arguments, client_from_args
+
+
+def main():
+    parser = argparse.ArgumentParser(description='多帧视觉监测与机器人恢复')
+    parser.add_argument('--seeds', type=int, nargs='+', default=[10, 11, 12, 13, 14])
+    parser.add_argument('--output', type=Path, default=Path(__file__).parent / 'runs')
+    parser.add_argument('--camera', choices=['head_camera', 'left_camera', 'right_camera'], default='head_camera')
+    parser.add_argument('--frames', type=int, default=4)
+    parser.add_argument('--sample-every', type=int, default=50, help='采样间隔，单位为物理步')
+    parser.add_argument('--slip-every', type=int, default=150, help='持物期间每隔多少物理步检测滑移，0 关闭')
+    parser.add_argument('--slip-confirmations', type=int, default=2, help='连续滑移确认窗口数')
+    parser.add_argument('--max-steps', type=int, default=20000)
+    parser.add_argument('--max-model-calls', type=int, default=100)
+    parser.add_argument('--max-recoveries', type=int, default=3)
+    add_model_arguments(parser)
+    parser.add_argument('--normal', action='store_true', help='使用未扰动的初始场景')
+    parser.add_argument('--scene-a', action='store_true', help='场景A：向高层提供方块长轴与世界X轴的真值夹角')
+    parser.add_argument('--continue-on-failure', action='store_true', help='当前种子任务失败后继续下一个种子')
+    parser.add_argument('--uncertain-log-only', action='store_true', help='本次运行中不确定时不提出或执行恢复动作')
+    args = parser.parse_args()
+    from controller import run_episode
+
+    client = client_from_args(args)
+    monitor = DeepSeekMonitor(client=client, model=args.model, uncertain_log_only=args.uncertain_log_only)
+    for seed in args.seeds:
+        result = run_episode(seed, monitor, args.output, camera=args.camera,
+                             frame_count=args.frames, sample_every=args.sample_every,
+                             initial_disturbance=not args.normal, max_steps=args.max_steps,
+                             max_model_calls=args.max_model_calls, max_recoveries=args.max_recoveries,
+                             slip_every=args.slip_every, slip_confirmations=args.slip_confirmations,
+                             scene_a=args.scene_a)
+        print(f"seed={seed} stop_reason={result['stop_reason']}", flush=True)
+        if result['stop_reason'] == 'task_failed' and not args.continue_on_failure:
+            break
+
+
+if __name__ == '__main__':
+    main()

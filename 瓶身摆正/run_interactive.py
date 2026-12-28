@@ -14,10 +14,15 @@ import traceback
 from copy import deepcopy
 from pathlib import Path
 
-from skills import SkillExecutor, SkillExecutionError, validate_actions
+from skills import RecoveryFailure, SkillExecutor, SkillExecutionError, validate_actions
 from rolling_recovery import RollingRecoveryGate
+from frame_evidence import select_frames, render_evidence, wait_samples
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from gripper_release import GripperRelease, add_release_argument, load_release
+from observation_policy import (METHODS, PeriodicRGB, SAMPLE_EVERY, model_frames, confirmed_failure, continuous_monitoring,
+                                validate_observation, VisualFailure)
 ROBOTWIN = ROOT / 'RoboTwin'
 sys.path.insert(0, str(ROBOTWIN))
 
@@ -109,11 +114,37 @@ def decode_command(line):
     return obj
 
 
+def after_recovery_skill(event, gate):
+    """Once the fingers release the bottle it can roll, even if retreat fails."""
+    if event['action']['skill'] in ('rotate_hook', 'pivot_bottle', 'single_finger_hook', 'dual_finger_hook'):
+        if event['returned'] or event.get('end_step', 0) > event.get('start_step', 0):
+            gate.start()
+            event['rolling_wait_required'] = True
+    elif (event['action']['skill'] == 'retreat_gripper'
+            and event.get('failure_reason') != 'table_support_required'):
+        gate.start()
+        event['rolling_wait_required'] = True
+
+
+def comparison_observation(observation, folder, selected, method):
+    """Expose only the requested individual images. Keep the montage for review."""
+    candidates = [str(folder / f['path']) for f in selected]
+    if 'marked_final' in observation and not observation.get('periodic'):
+        candidates[-1] = observation['marked_final']
+    visible = model_frames(candidates, method)
+    validate_observation(method, observation['type'], visible)
+    public = {k:v for k,v in observation.items() if k not in ('montage','marked_final','frame_steps')}
+    return dict(public, input_frames=visible)
+
+
 def main():
     parser = argparse.ArgumentParser()
+    add_release_argument(parser)
+    parser.add_argument('--boundary-only', action='store_true')
+    parser.add_argument('--method', choices=METHODS, help='B2/M 模型对照，省略时保留人工拼图协议')
     parser.add_argument('--seed', type=int, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--sample-every', type=int, default=50)
+    parser.add_argument('--sample-every', type=int)
     parser.add_argument('--max-steps', type=int, default=20000)
     parser.add_argument('--max-actions', type=int, default=30)
     parser.add_argument('--roll-after-drop', action='store_true',
@@ -123,6 +154,11 @@ def main():
     parser.add_argument('--roll-spin', type=float, default=3.0,
                         help='development disturbance: angular-speed delta in rad/s about world X')
     args = parser.parse_args()
+    if args.sample_every is None:
+        args.sample_every = SAMPLE_EVERY if args.method else 50
+    clock = PeriodicRGB(args.sample_every)
+    config = load_release(args.release_config)
+    release = GripperRelease(config, args.seed) if config else None
     if min(args.sample_every, args.max_steps, args.max_actions) < 1:
         parser.error('limits must be positive')
     if not 0 <= args.roll_speed <= 0.2 or not 0 <= args.roll_spin <= 5:
@@ -131,10 +167,13 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     frames = out / 'frames'
     frames.mkdir()
-    record = {'seed': args.seed, 'task': 'adjust_bottle', 'mode': 'interactive_rgb_only',
+    continuous = continuous_monitoring(args.method, args.boundary_only)
+    record = {'seed': args.seed, 'method': args.method, 'continuous': continuous, 'task': 'adjust_bottle', 'mode': 'interactive_rgb_only',
               'max_steps': args.max_steps, 'max_actions': args.max_actions,
-              'sample_every': args.sample_every, 'roll_after_drop': args.roll_after_drop,
+              'sample_every': args.sample_every, 'check_every': clock.period if continuous else None, 'roll_after_drop': args.roll_after_drop,
               'actions': [], 'decisions': []}
+    if release:
+        record['gripper_release'] = release.report
     started = time.monotonic()
     task = scene = writer = None
     evaluation_checkpoints = []
@@ -164,6 +203,7 @@ def main():
             def __init__(self, original):
                 self.original, self.steps, self.index = original, 0, 0
                 self.samples, self.current = [], None
+                self.extra_steps = set()
             def __getattr__(self, name):
                 return getattr(self.original, name)
             def rgb(self):
@@ -180,15 +220,22 @@ def main():
                 return item
             def step(self):
                 nonlocal writer
+                if continuous and self.current and clock.due(self.steps):
+                    check_progress(clock.take(self.steps))
                 if self.steps >= args.max_steps:
                     raise BudgetExceeded('physics_budget_exhausted')
-                self.original.step()
+                if release:
+                    release.step(self.steps, self.original.step)
+                else:
+                    self.original.step()
                 self.steps += 1
-                sample = self.steps % args.sample_every == 0
+                sample = self.steps % args.sample_every == 0 or self.steps in self.extra_steps
                 video = self.steps % 25 == 0
                 if sample or video:
                     rgb = self.rgb()
-                    if sample and self.current:
+                    if continuous and self.steps % args.sample_every == 0:
+                        clock.add(self.steps, self.capture('periodic', rgb))
+                    elif sample and self.current:
                         self.capture('during', rgb)
                     if video:
                         if writer is None:
@@ -205,7 +252,7 @@ def main():
         for _ in range(3):
             for _ in range(args.sample_every):
                 scene.step()
-            initial.append(scene.capture('initial'))
+            initial.append(scene.samples[-1] if continuous else scene.capture('initial'))
         with Image.open(out / initial[0]['path']) as first_image:
             w, h = first_image.size
         sheet = Image.new('RGB', (w * 2, (h + 25) * 2), 'white')
@@ -217,18 +264,51 @@ def main():
             draw.text((x+4, y+5), f'initial step {item["step"]}', fill='black')
         sheet.save(out / 'initial_multiframe.png')
         record['initial_frames'] = initial
-        print('OBSERVATION ' + json.dumps({'type': 'initial_observation',
-              'montage': str(out / 'initial_multiframe.png'),
-              'physics_step': scene.steps}), flush=True)
+        observation = {'type': 'initial_observation', 'montage': str(out / 'initial_multiframe.png'),
+                       'physics_step': scene.steps}
+        if args.method == 'M' and not continuous:
+            observation = comparison_observation(observation, out, initial, args.method)
+            record['initial_input_frames'] = [Path(f).name for f in observation['input_frames']]
+        if continuous or args.method == 'B2':
+            record['initial_input_frames'] = []
+        else:
+            print('OBSERVATION ' + json.dumps(observation), flush=True)
 
-        while len(record['actions']) < args.max_actions:
+        def check_progress(samples):
+            info = dict(type='execution_check', periodic=True, arm=command['arm'], action=action,
+                        start_step=event['start_step'], physics_step=scene.steps)
+            obs = comparison_observation(info, out, samples, args.method)
+            print('OBSERVATION ' + json.dumps(obs, ensure_ascii=False), flush=True)
             print('WAIT_FOR_JSON', flush=True)
             line = sys.stdin.readline()
             if not line:
-                status = 'input_closed'
+                raise BudgetExceeded('input_closed')
+            verdict = json.loads(line)
+            interrupt = confirmed_failure(verdict)
+            event.setdefault('checks', []).append(dict(step=scene.steps, decision=verdict,
+                frames=[Path(f).name for f in obs['input_frames']], intervene=interrupt))
+            if interrupt:
+                raise VisualFailure(verdict)
+
+        while True:
+            if len(record['actions']) >= args.max_actions and not continuous and args.method != 'B2':
+                status = 'action_budget_exhausted'
                 break
+            fixed_start = (continuous or args.method == 'B2') and not record['actions']
+            if not fixed_start:
+                print('WAIT_FOR_JSON', flush=True)
+                line = sys.stdin.readline()
+                if not line:
+                    status = 'input_closed'
+                    break
             try:
-                command = decode_command(line)
+                if fixed_start:
+                    # Use the task's baseline arm selection without sending an initial image.
+                    command = dict(arm='right' if task.qpose_tag == 1 else 'left',
+                                   actions=validate_actions([dict(skill='grasp', target='current_target',
+                                                                  approach_angle_deg=90)]))
+                else:
+                    command = decode_command(line)
                 final_event, judgment = apply_final_command_rule(command, record['actions'])
                 last_event = record['actions'][-1] if record['actions'] else None
                 if command.get('test_disturbance'):
@@ -244,6 +324,8 @@ def main():
                     next_gate.start()
                 next_gate.check(command, last_event)
             except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                if fixed_start:
+                    raise
                 print('INVALID_COMMAND ' + json.dumps({'error': str(exc)}, ensure_ascii=False), flush=True)
                 continue
             rolling_gate = next_gate
@@ -261,6 +343,9 @@ def main():
             if command.get('done'):
                 status = 'high_level_done'
                 break
+            if len(record['actions']) >= args.max_actions:
+                status = 'action_budget_exhausted'
+                break
             action, arm = command['actions'][0], ArmTag(command['arm'])
             event = {'index': len(record['actions']) + 1, 'action': action,
                      'arm': command['arm'], 'discarded_after_first': command['actions'][1:],
@@ -268,18 +353,35 @@ def main():
             if command.get('test_disturbance'):
                 event['test_disturbance'] = command['test_disturbance']
             scene.samples, scene.current = [], action['skill']
+            scene.extra_steps = (wait_samples(scene.steps, action.get('steps', 125))
+                                 if action['skill'] == 'wait' else set())
             scene.capture('before')
             error = None
+            if release:
+                release.begin(task, action['skill'], scene.steps)
             try:
-                executor = SkillExecutor(task, arm, interrupt_exceptions=(BudgetExceeded,))
+                executor = SkillExecutor(task, arm, interrupt_exceptions=(BudgetExceeded, VisualFailure))
                 executor.execute(action)
                 event['returned'] = True
+            except VisualFailure as failure:
+                for side in ('left', 'right'):
+                    q = getattr(task.robot, f'get_{side}_arm_real_jointState')()[:-1]
+                    task.robot.set_arm_joints(q, [0.] * len(q), side)
+                error = 'visual_failure'
+                event.update(returned=False, failure_stage=action['skill'],
+                             failure_reason='dropped' if failure.dropped else error)
             except BudgetExceeded as exc:
-                error = 'physics_budget_exhausted'
+                error = str(exc)
                 event['returned'] = False
+            except RecoveryFailure as exc:
+                error = 'skill_execution_failed'
+                event.update(returned=False, failure_stage=exc.stage, failure_reason=exc.reason)
             except SkillExecutionError:
                 error = 'skill_execution_failed'
                 event['returned'] = False
+            finally:
+                if release:
+                    release.end(scene.steps)
             if args.roll_after_drop and command.get('test_disturbance') == 'open_after_lift' and event['returned']:
                 # Developer-injected disturbance, not a high-level observation.
                 # Change velocities once; do not reset, teleport or move the bottle afterwards.
@@ -309,57 +411,62 @@ def main():
             final = scene.capture('after')
             event['frames'] = list(scene.samples)
             event['error'] = error
-            with Image.open(out / final['path']) as im:
-                marked = im.convert('RGB')
-            draw = ImageDraw.Draw(marked)
-            draw.rectangle((0, marked.height - 22, marked.width, marked.height), fill='black')
-            draw.text((4, marked.height - 19), f'SKILL {"FAILED" if error else "COMPLETE"}: {action["skill"]}', fill='white')
             marked_rel = f'action_{event["index"]:02d}_marked.png'
-            marked.save(out / marked_rel)
-            middle = scene.samples[1:-1]
-            if len(middle) > 2:
-                middle = [middle[(len(middle)-1)//3], middle[2*(len(middle)-1)//3]]
-            selected = [scene.samples[0], *middle, final]
-            pictures = []
-            for i, item in enumerate(selected):
-                path = out / (marked_rel if i == len(selected)-1 else item['path'])
-                with Image.open(path) as src:
-                    pictures.append((src.convert('RGB'), item))
-            w, h = pictures[0][0].size
-            sheet = Image.new('RGB', (w * 2, (h + 25) * 2), 'white')
-            draw = ImageDraw.Draw(sheet)
-            for i, (pic, item) in enumerate(pictures):
-                x, y = (i % 2)*w, (i // 2)*(h+25)
-                sheet.paste(pic, (x, y+25))
-                draw.text((x+4, y+5), f'{action["skill"]} {item["kind"]} step {item["step"]}', fill='black')
             sheet_rel = f'action_{event["index"]:02d}_multiframe.png'
-            sheet.save(out / sheet_rel)
+            selected = select_frames(scene.samples)
+            render_evidence(out, selected, action['skill'], event['returned'],
+                            out / marked_rel, out / sheet_rel)
             event.update(marked_final=marked_rel, montage=sheet_rel, montage_frames=selected)
             if action['skill'] == 'adjust_to_target' and not event['returned']:
                 # An executor failure cannot become a visual success, including
                 # when the physics budget stops the episode immediately.
                 event['final_visual_judgment'] = final_action_judgment(event, None)
+            after_recovery_skill(event, rolling_gate)
+            if event.get('failure_reason') == 'dropped' and not rolling_gate.active:
+                rolling_gate.start()
+                event['rolling_wait_required'] = True
             record['actions'].append(event)
             (out / 'progress.json').write_text(json.dumps(record, ensure_ascii=False, indent=2)+'\n')
             observation = {'type': 'skill_failed' if error else 'skill_completed',
                   'action': action, 'returned': event['returned'], 'error': error,
                   'montage': str(out / sheet_rel), 'marked_final': str(out / marked_rel),
-                  'start_step': event['start_step'], 'end_step': event['end_step']}
+                  'start_step': event['start_step'], 'end_step': event['end_step'],
+                  'frame_steps': [f['step'] for f in selected]}
+            for key in ('failure_stage', 'failure_reason', 'rolling_wait_required'):
+                if key in event:
+                    observation[key] = event[key]
+            if rolling_gate.active:
+                observation['rolling_gate'] = rolling_gate.snapshot()
             if action['skill'] == 'adjust_to_target':
                 observation['final_action_rule'] = ('Examine RGB; in the next command supply '
                     'final_visual_observation with obvious_failure boolean and evidence. '
                     'Normal return plus no obvious failure means success; errors mean failure.')
-            print('OBSERVATION ' + json.dumps(observation, ensure_ascii=False), flush=True)
-            scene.current = None
-            if error == 'physics_budget_exhausted':
+            if error in ('physics_budget_exhausted','input_closed'):
                 status = error
                 break
+            if args.method:
+                observation['arm'] = command['arm']
+                window = selected
+                if continuous:
+                    # Bottle commands require a new decision after each action.
+                    # Stop the drive override and hold until the next global tick.
+                    scene.current = None
+                    scene.extra_steps.clear()
+                    while not clock.due(scene.steps):
+                        scene.step()
+                    window = clock.take(scene.steps)
+                    observation.update(periodic=True, physics_step=scene.steps)
+                    event['decision_step'] = scene.steps
+                observation = comparison_observation(observation, out, window, args.method)
+                event['input_frames'] = [Path(f).name for f in observation['input_frames']]
+            print('OBSERVATION ' + json.dumps(observation, ensure_ascii=False), flush=True)
+            scene.current = None
             if error:
                 # Only reset the planner bookkeeping after a failed request, not
                 # scene state; subsequent commands must be explicitly proposed.
                 task.plan_success = True
-        else:
-            status = 'action_budget_exhausted'
+    except BudgetExceeded as exc:
+        status = str(exc)
     except Exception as exc:
         status = 'initialization_or_runner_error'
         # Full details are evaluator/developer side, never forwarded as observation.

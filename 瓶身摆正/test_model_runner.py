@@ -24,7 +24,7 @@ class BottleModelRunnerTests(unittest.TestCase):
                     out.mkdir()
                     image.write_bytes(b'frame')
                     self.stdin = FakeInput()
-                    self.stdout = iter(['OBSERVATION ' + json.dumps({'type':'initial_observation', 'montage':str(image)}) + '\n',
+                    self.stdout = iter(['OBSERVATION ' + json.dumps({'type':'initial_observation', 'input_frames':[str(image)]}) + '\n',
                                         'WAIT_FOR_JSON\n', 'RESULT {}\n'])
                     self.returncode = 0
                 def wait(self, timeout=None): return 0
@@ -51,7 +51,7 @@ class BottleModelRunnerTests(unittest.TestCase):
                 def __init__(self, *args, **kwargs):
                     out.mkdir(); image.write_bytes(b'frame')
                     self.stdin = io.StringIO()
-                    self.stdout = iter(['OBSERVATION ' + json.dumps({'montage':str(image)}) + '\n','WAIT_FOR_JSON\n'])
+                    self.stdout = iter(['OBSERVATION ' + json.dumps({'input_frames':[str(image)]}) + '\n','WAIT_FOR_JSON\n'])
                     self.returncode = 0
                 def poll(self): return 0
                 def wait(self, timeout=None): return 0

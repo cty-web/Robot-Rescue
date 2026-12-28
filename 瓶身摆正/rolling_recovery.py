@@ -5,6 +5,17 @@ object pose, velocity, contact or success flag is read by this module.
 """
 
 
+from frame_evidence import frame_step
+
+
+def window_has_evidence(event):
+    shown = event.get('montage_frames', event.get('frames', []))
+    steps = [frame_step(f) for f in shown]
+    return (len(steps) >= 3 and all(type(t) is int for t in steps)
+            and steps == sorted(set(steps)) and steps[0] == event['start_step']
+            and steps[-1] == event['end_step'])
+
+
 class RollingRecoveryGate:
     def __init__(self, required_still=3, max_windows=12, min_wait_steps=100):
         self.required_still = required_still
@@ -33,9 +44,9 @@ class RollingRecoveryGate:
         if (not last_event or last_event.get('action', {}).get('skill') != 'wait'
                 or not last_event.get('returned')
                 or last_event['end_step'] - last_event['start_step'] < self.min_wait_steps
-                or len(last_event.get('frames', [])) < 3):
+                or not window_has_evidence(last_event)):
             raise ValueError('motion judgment needs a completed multiframe wait window')
-        if last_event['index'] == self.last_event_index:
+        if self.last_event_index is not None and last_event['index'] <= self.last_event_index:
             raise ValueError('wait window has already been judged')
         self.last_event_index = last_event['index']
         self.windows += 1

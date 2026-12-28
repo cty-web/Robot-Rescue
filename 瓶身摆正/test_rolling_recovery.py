@@ -5,7 +5,7 @@ from rolling_recovery import RollingRecoveryGate
 
 def wait_event(index, start=0, end=125, frame_count=4):
     return {'index': index, 'action': {'skill': 'wait'}, 'returned': True,
-            'start_step': start, 'end_step': end, 'frames': [{}] * frame_count}
+            'start_step': start, 'end_step': end, 'frames': [{'step': start+(end-start)*i//max(frame_count-1,1)} for i in range(frame_count)]}
 
 
 class RollingRecoveryTests(unittest.TestCase):
@@ -45,6 +45,13 @@ class RollingRecoveryTests(unittest.TestCase):
         for event in (wait_event(1, end=50), wait_event(2, frame_count=1)):
             with self.assertRaises(ValueError):
                 self.gate.check(obs, event)
+
+    def test_gate_counts_visible_times(self):
+        for times in ([0,125], [0,125,125], [0,80,40,125], [0,30,50]):
+            event = dict(wait_event(1), montage_frames=[{'step': t} for t in times])
+            with self.assertRaises(ValueError):
+                self.gate.observe({'motion':'stationary','evidence':'still'},event)
+        self.assertEqual(self.gate.windows,0)
 
     def test_timeout_only_permits_stopping(self):
         self.gate = RollingRecoveryGate(max_windows=1)

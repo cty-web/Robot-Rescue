@@ -15,6 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ROBOTWIN = ROOT / "RoboTwin"
+sys.path.insert(0, str(ROOT))
+from gripper_release import GripperRelease, add_release_argument, load_release
 sys.path.insert(0, str(ROBOTWIN))
 
 
@@ -52,8 +54,9 @@ def permit_unstable_initialization(task, record, enabled):
             del task.check_stable
 
 
-def main():
+def main(argv=None, *, task_class=None, skill_program=None, frame_callback=None):
     parser = argparse.ArgumentParser()
+    add_release_argument(parser)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--interactive", action="store_true")
@@ -61,7 +64,14 @@ def main():
                         help="record the original stability result but continue if unstable")
     parser.add_argument("--sample-every", type=int, default=50,
                         help="save RGB every N physics steps")
-    args = parser.parse_args()
+    parser.add_argument("--retract-m", type=float, help="Insert retract_held after lift")
+    args = parser.parse_args(argv)
+    config = load_release(args.release_config)
+    release = GripperRelease(config, args.seed) if config else None
+    if args.retract_m is not None:
+        from skills import SkillExecutor, validate_actions
+        retract = {"skill": "retract_held", "target": "current_target", "distance_m": args.retract_m}
+        validate_actions([retract])
     if args.sample_every < 1:
         parser.error("--sample-every must be positive")
     out = args.output.resolve()
@@ -77,6 +87,11 @@ def main():
               "mode": "fixed_original_observe_only", "sample_every_physics_steps": args.sample_every,
               "interactive": args.interactive, "allow_unstable_init": args.allow_unstable_init,
               "stages": []}
+    if release:
+        record["gripper_release"] = release.report
+    if skill_program:
+        from skills import SkillExecutor
+        record["mode"] = "skill_program"
     task = scene = writer = None
     started = time.monotonic()
     try:
@@ -96,7 +111,7 @@ def main():
                    dual_arm_embodied=True, render_freq=0, collect_data=False,
                    save_data=False, need_plan=True, save_path=str(out))
         random.seed(args.seed)
-        task = adjust_bottle()
+        task = (task_class or adjust_bottle)()
         with permit_unstable_initialization(task, record, args.allow_unstable_init):
             task.setup_demo(now_ep_num=0, seed=args.seed, **cfg)
 
@@ -123,11 +138,16 @@ def main():
                 Image.fromarray(rgb).save(frame_dir / name)
                 entry = {"path": f"frames/{name}", "physics_step": self.steps, "kind": kind}
                 self.frames.append(entry)
+                if frame_callback is not None:
+                    frame_callback(out, entry)
                 return entry
 
             def step(self):
                 nonlocal writer
-                self.original.step()
+                if release:
+                    release.step(self.steps, self.original.step)
+                else:
+                    self.original.step()
                 self.steps += 1
                 sample = self.steps % args.sample_every == 0
                 video = self.steps % 25 == 0
@@ -151,21 +171,39 @@ def main():
         arm = ArmTag("right" if task.qpose_tag == 1 else "left")
         record["arm"] = str(arm)
 
-        def stage(name, make_action):
+        def diagnostics():
+            pose = getattr(task.robot, f"get_{arm}_ee_pose")()
+            return {"ee": list(map(float, pose)), "bottle": task.bottle.get_functional_point(0),
+                    "axis": task.bottle.get_pose().to_transformation_matrix()[:3, 1].tolist()}
+
+        def stage(name, make_action=None, *, skill=None):
             scene.stage, scene.frames = name, []
             entry = {"name": name, "start_step": scene.steps}
             record["stages"].append(entry)
             scene.capture("before")
             error = None
+            if release:
+                release.begin(task, skill["skill"] if skill else ("adjust_to_target" if name == "adjust" else name),
+                              scene.steps)
             try:
-                if task.move(make_action()) is not True or not task.plan_success:
+                if skill is not None:
+                    entry["action"] = skill
+                    SkillExecutor(task, arm).execute(skill)
+                elif task.move(make_action()) is not True or not task.plan_success:
                     raise RuntimeError("motion planning or execution failed")
                 entry["returned"] = True
             except Exception as exc:
                 entry["returned"] = False
                 error = exc
                 entry["error"] = f"{type(exc).__name__}: {exc}"
+                if skill_program and exc.__context__ is not None:
+                    (out / "internal_error.txt").write_text("".join(traceback.format_exception(exc.__context__)))
+            finally:
+                if release:
+                    release.end(scene.steps)
             entry["end_step"] = scene.steps
+            if skill_program or args.retract_m is not None:
+                entry["diagnostics_after"] = diagnostics()
             final = scene.capture("after")
             entry["frames"] = list(scene.frames)
             label = "SKILL COMPLETE" if error is None else "SKILL FAILED"
@@ -214,11 +252,16 @@ def main():
             if error is not None:
                 raise error
 
-        stage("grasp", lambda: task.grasp_actor(task.bottle, arm_tag=arm, pre_grasp_dis=0.1))
-        stage("lift", lambda: task.move_by_displacement(arm, z=0.1, move_axis="arm"))
-        target = task.right_target_pose if str(arm) == "right" else task.left_target_pose
-        stage("adjust", lambda: task.place_actor(task.bottle, target_pose=target, arm_tag=arm,
-                                                functional_point_id=0, pre_dis=0.0, is_open=False))
+        if skill_program:
+            skill_program(stage, record)
+        else:
+            stage("grasp", lambda: task.grasp_actor(task.bottle, arm_tag=arm, pre_grasp_dis=0.1))
+            stage("lift", lambda: task.move_by_displacement(arm, z=0.1, move_axis="arm"))
+            if args.retract_m is not None:
+                stage("retract_held", skill=retract)
+            target = task.right_target_pose if str(arm) == "right" else task.left_target_pose
+            stage("adjust", lambda: task.place_actor(task.bottle, target_pose=target, arm_tag=arm,
+                                                    functional_point_id=0, pre_dis=0.0, is_open=False))
         record["stop_reason"] = "fixed_sequence_completed"
         # Evaluation is stored separately and must never be used for visual judgement.
         record["evaluator"] = {"task_success": bool(task.check_success())}

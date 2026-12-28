@@ -3,12 +3,26 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from high_level import DeepSeekMonitor
 
 
 class ModelPolicyTest(unittest.TestCase):
+    def test_b2_marker_describes_current_frame(self):
+        client = Mock()
+        client.complete.return_value = json.dumps(dict(status='running', actions=[], evidence='x', resume='continue')), {}
+        monitor = DeepSeekMonitor(client=client)
+        with tempfile.TemporaryDirectory() as directory:
+            frame = Path(directory)/'frame.png'
+            frame.write_bytes(b'last')
+            for kind, expected in [('initial_observation','初始场景'), ('skill_failed','SKILL FAILED'),
+                                   ('skill_completed','SKILL COMPLETE'), ('post_handover_observation','SKILL COMPLETE')]:
+                monitor.decide([frame], 'grasp', dict(type=kind), [])
+                content = client.complete.call_args.args[0][1]['content']
+                self.assertIn(expected, content[1]['text'])
+                self.assertNotIn('技能开始前', content[1]['text'])
+
     def test_uncertain_policy_is_opt_in_and_preserves_raw_output(self):
         output = {'status': 'uncertain', 'evidence': 'occluded',
                   'actions': [{'skill': 'lift', 'target': 'current_target'}], 'resume': 'continue'}

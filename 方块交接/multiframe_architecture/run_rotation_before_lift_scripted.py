@@ -27,7 +27,7 @@ def main():
     args = parser.parse_args()
     controller.disturb = partial(far_horizontal, x=-0.20, y=0.06, yaw_deg=60.0)
     result = controller.run_episode(3, FeedbackOnlyMonitor(), args.output,
-                                    camera='head_camera', scene_a=False,
+                                    camera='head_camera', scene_a=False, slip_every=0,
                                     lift_distance_m=args.lift_distance,
                                     rotate_before_lift=True, end_after_adjust=True)
     result['high_level'] = 'fixed sequence with skill-feedback-only stop; no visual decisions'

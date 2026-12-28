@@ -43,6 +43,29 @@ class FakeTask:
 
 
 class SkillsTest(unittest.TestCase):
+    def test_retract_held(self):
+        action = {"skill": "retract_held", "target": "current_target"}
+        for arm, params, distance in [("left", {}, .14), ("right", {"distance_m": .07}, .07)]:
+            task = FakeTask()
+            executor = SkillExecutor(task, arm)
+            setattr(task, f"is_{arm}_gripper_close", lambda: False)
+            with self.assertRaisesRegex(SkillExecutionError, "closed gripper"):
+                executor.execute(action)
+            self.assertEqual(task.calls, [])
+            setattr(task, f"is_{arm}_gripper_close", lambda: True)
+            executor.execute({**action, **params})
+            self.assertEqual(task.calls, [("move_by", arm, {"y": -distance, "move_axis": "world"}),
+                                         ("execute", "move_action")])
+            task.fail_move = True
+            with self.assertRaises(SkillExecutionError):
+                executor.execute_sequence([action, {"skill": "wait"}])
+            self.assertEqual(task.scene.steps, 0)
+        for val in [0, -.14, .21, float("nan"), True]:
+            with self.assertRaises(ValueError):
+                validate_actions([{**action, "distance_m": val}])
+        with self.assertRaises(ValueError):
+            validate_actions([{"skill": "retract_held"}])
+
     def test_removed_observation_skill_is_rejected(self):
         with self.assertRaises(ValueError):
             validate_actions([{"skill": "move_to_observation"}])
