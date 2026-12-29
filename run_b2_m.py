@@ -12,7 +12,7 @@ from gripper_release import add_release_argument, load_release
 from observation_policy import METHODS, continuous_monitoring
 
 ROOT = Path(__file__).resolve().parent
-SNAPSHOT = ROOT / '技能快照/B2_M_20261228_hook_home_v6'
+SNAPSHOT = ROOT / '技能快照/B2_M_20261229_metrics_v6_base'
 
 
 def check_skills():
@@ -38,10 +38,13 @@ def main():
     parser.add_argument('--max-actions', type=int, default=30, help='瓶身动作预算')
     parser.add_argument('--max-recoveries', type=int, default=3, help='交接恢复预算')
     parser.add_argument('--normal', action='store_true', help='交接任务使用原始场景')
+    parser.add_argument('--disturbance-metrics', action='store_true', help='评估盲态扰动检出与类型识别')
     add_model_arguments(parser)
     add_release_argument(parser)
     add_plan_arguments(parser)
     args = parser.parse_args()
+    if args.disturbance_metrics and args.boundary_only:
+        parser.error('--disturbance-metrics requires periodic observations')
     release = load_release(args.release_config)
     block = args.task == 'handover_block'
     if args.normal and not block:
@@ -67,6 +70,8 @@ def main():
         shared.extend(['--'+field.replace('_','-'), str(getattr(args,field))])
     if args.json_mode:
         shared.append('--json-mode')
+    if args.disturbance_metrics:
+        shared.append('--disturbance-metrics')
     if args.model_adapter:
         shared.extend(['--model-adapter', str(Path(args.model_adapter).resolve())])
     if block:
@@ -135,6 +140,12 @@ def main():
                 failed |= report.get('case') != case
             if release:
                 manifest['runs'][-1]['release_status'] = result.get('gripper_release',{}).get('status','missing')
+            if args.disturbance_metrics:
+                from disturbance_metrics import read_predictions, score_episode, summarize
+                group = case['group'] if case else ('G1' if release else None)
+                predictions = read_predictions(folder / 'disturbance_predictions.jsonl')
+                manifest['runs'][-1]['disturbance_metrics'] = score_episode(result if not code else {}, predictions, group)
+                manifest['disturbance_summary'] = summarize(manifest['runs'])
             (out/'comparison.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n')
     return int(failed)
 

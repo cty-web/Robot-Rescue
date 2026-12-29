@@ -64,14 +64,20 @@ def main():
     parser.add_argument('--max-steps', type=int, default=20000)
     parser.add_argument('--max-actions', type=int, default=30)
     parser.add_argument('--max-model-calls', type=int, default=40)
+    parser.add_argument('--disturbance-metrics', action='store_true', help='记录盲态扰动判断')
     add_model_arguments(parser)
     add_release_argument(parser)
     args = parser.parse_args()
+    if args.disturbance_metrics and args.boundary_only:
+        parser.error('扰动指标仅支持周期 RGB 观察')
     if args.max_model_calls < 1:
         parser.error('--max-model-calls must be positive')
     if args.output.exists():
         parser.error('output directory must not already exist')
     client = client_from_args(args)
+    if args.disturbance_metrics:
+        from disturbance_probe import DisturbanceProbe
+        client = DisturbanceProbe(client, args.output / 'disturbance_predictions.jsonl', args.method, args.sample_every)
     cmd = [sys.executable, '-u', str(Path(__file__).with_name('run_interactive.py')),
            '--seed', str(args.seed), '--method', args.method, '--output', str(args.output.resolve()),
            '--sample-every', str(args.sample_every), '--max-steps', str(args.max_steps),

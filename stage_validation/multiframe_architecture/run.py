@@ -27,10 +27,13 @@ def main():
     add_release_argument(parser)
     add_plan_arguments(parser)
     parser.add_argument('--normal', action='store_true', help='使用未扰动的初始场景')
+    parser.add_argument('--disturbance-metrics', action='store_true', help='记录盲态扰动判断')
     parser.add_argument('--scene-a', action='store_true', help='场景A：向高层提供方块长轴与世界X轴的真值夹角')
     parser.add_argument('--continue-on-failure', action='store_true', help='当前种子任务失败后继续下一个种子')
     parser.add_argument('--uncertain-log-only', action='store_true', help='本次运行中不确定时不提出或执行恢复动作')
     args = parser.parse_args()
+    if args.disturbance_metrics and (args.boundary_only or args.scene_a or args.slip_every):
+        parser.error('扰动指标仅支持周期 RGB 观察')
     case = single_case(args, args.seeds)
     release_config = load_release(args.release_config)
     if args.method == 'B2' and (args.scene_a or args.slip_every):
@@ -38,8 +41,13 @@ def main():
     from controller import run_episode
 
     client = client_from_args(args)
-    monitor = DeepSeekMonitor(client=client, model=args.model, uncertain_log_only=args.uncertain_log_only)
     for seed in args.seeds:
+        episode_client = client
+        if args.disturbance_metrics:
+            from disturbance_probe import DisturbanceProbe
+            episode_client = DisturbanceProbe(client, args.output / f'seed_{seed}' / 'disturbance_predictions.jsonl',
+                                               args.method, args.sample_every)
+        monitor = DeepSeekMonitor(client=episode_client, model=args.model, uncertain_log_only=args.uncertain_log_only)
         result = run_episode(seed, monitor, args.output, camera=args.camera, method=args.method,
                              continuous=continuous_monitoring(args.method, args.boundary_only) and not args.slip_every,
                              frame_count=args.frames, sample_every=args.sample_every,
