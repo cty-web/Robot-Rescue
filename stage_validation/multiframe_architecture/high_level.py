@@ -126,8 +126,8 @@ retreat_gripper、return_to_start、lift、move_by、align_held_x 支持 arm="le
 {"skill":"right_upright"} 右爪持下端，将功能点 0 转至朝下并复核，跳过交接。
 {"skill":"recover_grasp_unreachable","pull_distance_m":0.15,"approach_angle_deg":0}
   小端面抓取、向相机拉近、松爪退离、重试常规抓取。小端面俯角 0–90 度。
-{"skill":"recover_far_object","hook_distance_m":0.16,"pull_distance_m":0.15,"approach_angle_deg":0}
-  先单指钩拉 0.02–0.20 米，左爪自动复位后再完整执行上述流程。approach_angle_deg 只调整小端面抓取。
+{"skill":"recover_far_object","hook_distance_m":0.12,"pull_distance_m":0.15,"approach_angle_deg":0}
+  先单指钩拉 0.02–0.12 米，左爪自动复位后再完整执行上述流程。approach_angle_deg 只调整小端面抓取。
 {"skill":"recover_lift_unreachable","pull_distance_m":0.14}
   检查双指接触、保持闭爪向相机拉近、按原距离重试抬升。三种复合技能的 pull_distance_m 均为 0.01–0.20 米。
 {"skill":"grasp","target":"current_target","pre_grasp_distance_m":0.07,"grasp_distance_m":0.0}
@@ -135,8 +135,8 @@ retreat_gripper、return_to_start、lift、move_by、align_held_x 支持 arm="le
   选择方块长轴两端附近的接触点，nearest 则由底层按当前爪心与两组接触点的三维距离选择较近组。
   它们不控制实际接近方向；end 不是沿小端面方向接近。
   横躺于桌面的方块只允许从上方接近，底层在运动前拒绝侧向候选。
-{"skill":"single_finger_hook","target":"current_target","distance_m":0.16,"approach_angle_deg":35}
-  左爪张开后以一指越过远侧长边钩拉，抬起脱离后自动避障回到初始位，无需重复复位。复位失败时暂停抓取。适用于桌面横躺且与 X 轴夹角不超过 30 度。行程 0.02–0.20 米，首选俯角 20–55 度。可能带动方块转动。
+{"skill":"single_finger_hook","target":"current_target","distance_m":0.12,"approach_angle_deg":35}
+  左爪张开后以一指越过远侧长边钩拉，抬起脱离后自动避障回到初始位，无需重复复位。复位失败时暂停抓取。适用于桌面横躺且与 X 轴夹角不超过 30 度。行程 0.02–0.12 米，首选俯角 20–55 度。可能带动方块转动。
 {"skill":"check_grasp"} 仅用于抬升前恢复，底层检查双指接触，不能由此推断持续抓稳，交接不需要调用。
 {"skill":"small_end_grasp","target":"current_target","pre_grasp_distance_m":0.07,"end_offset_fraction":0.7,"approach_angle_deg":20}
   从小端面方向倾斜接近并闭爪，不包含拖动；pre_grasp_distance_m 为 0.02–0.15，

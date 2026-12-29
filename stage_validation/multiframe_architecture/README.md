@@ -111,7 +111,7 @@ python ../stage_validation/multiframe_architecture/run.py --seeds 10 11 12 13 14
 在多帧控制器中，高层一次只请求一个复合技能。以下示例使用米和度，参数可省略。基础技能仍可独立调用。
 
 ```json
-{"status":"recover","evidence":"横躺方块距离较远，常规抓取规划失败","actions":[{"skill":"recover_far_object","hook_distance_m":0.16,"pull_distance_m":0.15,"approach_angle_deg":0}],"resume":"continue"}
+{"status":"recover","evidence":"横躺方块距离较远，常规抓取规划失败","actions":[{"skill":"recover_far_object","hook_distance_m":0.12,"pull_distance_m":0.15,"approach_angle_deg":0}],"resume":"continue"}
 ```
 
 | 技能 | 适用条件 | 执行顺序 |
@@ -120,7 +120,7 @@ python ../stage_validation/multiframe_architecture/run.py --seeds 10 11 12 13 14
 | `recover_far_object` | 同上，且左爪可钩拉、当前回合尚未钩拉 | 单指钩拉 → 小端面抓取 → 拉近 → 松爪撤离 → 常规抓取 |
 | `recover_lift_unreachable` | 抓取探测或独立抬升时抬升规划失败，每回合一次 | 检查双指接触 → 保持闭爪拉近 → 按失败时的距离重试抬升 |
 
-`pull_distance_m` 范围 0.01–0.20，前两项默认 0.15，抬升恢复默认 0.14。前两项可传小端面俯角 `approach_angle_deg`（0–90°，默认 0°）。远距离恢复可传 `hook_distance_m`（0.02–0.20，默认 0.16）。所有参数在运动前校验。
+`pull_distance_m` 范围 0.01–0.20，前两项默认 0.15，抬升恢复默认 0.14。前两项可传小端面俯角 `approach_angle_deg`（0–90°，默认 0°）。远距离恢复可传 `hook_distance_m`（0.02–0.12，默认 0.12）。所有参数在运动前校验。
 
 控制器按子技能调用监测器，提供 `compound_recovery` 名称。接触检查只读取当前仿真接触，不推进物理步。常规抓取仍连同抬升探测一起判断，启用先转向实验时保留原顺序。完成后自动续接，模型无需再请求抓取或抬升。失败、明确中止或新恢复请求会取消剩余动作，掉落由全局恢复接管。
 
@@ -135,7 +135,7 @@ python ../stage_validation/multiframe_architecture/run.py --seeds 10 11 12 13 14
 ### 恢复与转向
 
 - 常规抓取规划失败时，可请求 `small_end_grasp → pull_toward_camera → retreat_gripper` 后重试。松爪撤离后不要求回初始位。拉近距离由调用方明确给出，不增加位移达标检查。
-- 左爪小端面抓取未找到可行接近路径、尚未执行接近动作时，若长轴与 X 轴夹角不超过 30° 且满足桌面条件，自动执行一次 `single_finger_hook` 后重试。主动调用过勾拉后不再自动勾拉。`distance_m` 默认 0.16，范围 0.02–0.20。`approach_angle_deg` 默认 35°，范围 20–55°。从实时方块位姿计算远侧长边，张爪、越过、勾拉、抬指撤离。几何参数适配 ALOHA 和本任务的 20 × 6 × 6 cm 方块。
+- 左爪小端面抓取未找到可行接近路径、尚未执行接近动作时，若长轴与 X 轴夹角不超过 30° 且满足桌面条件，自动执行一次 `single_finger_hook` 后重试。主动调用过勾拉后不再自动勾拉。`distance_m` 默认 0.12，范围 0.02–0.12。`approach_angle_deg` 默认 35°，范围 20–55°。从实时方块位姿计算远侧长边，张爪、越过、勾拉、抬指撤离。几何参数适配 ALOHA 和本任务的 20 × 6 × 6 cm 方块。
 - 左臂抬升规划失败时，`check_grasp` 在底层检查两指对目标的接触冲量。两指均超过 1e-6 且有恢复预算时保持闭爪，向相机拉近 0.14 m，再按原距离重试抬升。每回合最多自动拉近一次。单指接触或空爪时不拉近。双指接触不能证明持续抓稳，不用于交接松爪。诊断数值只写入结果文件。
 - 横躺方块完成左臂抓取和抬升后默认检查 `align_held_x`。夹持端已在右侧且长轴与 X 轴夹角不超过 30° 时直接通过，不运动。
 

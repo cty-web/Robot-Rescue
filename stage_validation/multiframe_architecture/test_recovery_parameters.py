@@ -12,7 +12,7 @@ envs = types.ModuleType('envs')
 utils = types.ModuleType('envs.utils')
 utils.Action = object
 with patch.dict(sys.modules, {'envs': envs, 'envs.utils': utils}):
-    from skills import PlanningFailure, SkillExecutor, validate_actions
+    from skills import PlanningFailure, SkillExecutor, recovery_steps, validate_actions
 
 
 def fake_entity():
@@ -25,6 +25,22 @@ def fake_path():
 
 
 class RecoveryParameterTest(unittest.TestCase):
+    def test_hook_distance_limits_apply_to_direct_and_compound_recovery(self):
+        executor = SkillExecutor(None, 'left')
+        with patch.object(executor, '_single_finger_hook') as hook:
+            executor.execute(dict(skill='single_finger_hook', target='current_target'))
+            hook.assert_called_once_with(distance_m=.12, approach_angle_deg=35.)
+        grasp = dict(skill='grasp', target='current_target')
+        lift = dict(skill='lift', target='current_target')
+        steps = recovery_steps(dict(skill='recover_far_object'), grasp, lift)
+        self.assertEqual(steps[0]['distance_m'], .12)
+        for action in (dict(skill='single_finger_hook', target='current_target', distance_m=.121),
+                       dict(skill='recover_far_object', hook_distance_m=.121)):
+            with self.assertRaises(ValueError):
+                validate_actions([action])
+        validate_actions([dict(skill='single_finger_hook', target='current_target', distance_m=.12)])
+        validate_actions([dict(skill='recover_far_object', hook_distance_m=.12)])
+
     def test_compound_parameter_validation(self):
         for actions in ([dict(skill='recover_far_object', hook_distance_m=.21)],
                         [dict(skill='recover_grasp_unreachable', approach_angle_deg=-1)],

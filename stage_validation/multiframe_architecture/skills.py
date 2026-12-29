@@ -17,7 +17,7 @@ NUMERIC = {
     'small_end_grasp': {'pre_grasp_distance_m': (0.07, 0.02, 0.15),
                         'end_offset_fraction': (0.7, 0.5, 0.9),
                         'approach_angle_deg': (0.0, 0.0, 90.0)},
-    'single_finger_hook': {'distance_m': (.16, .02, .20), 'approach_angle_deg': (35., 20., 55.)},
+    'single_finger_hook': {'distance_m': (.12, .02, .12), 'approach_angle_deg': (35., 20., 55.)},
     'check_grasp': {}, 'recover_dropped': {}, 'recover_slipping': {},
     'align_held_x': {}, 'right_upright': {}, 'prepare_right_regrasp': {},
     'lift': {'distance_m': (0.1, 0.02, 0.2)},
