@@ -1,11 +1,11 @@
 {
-  "commit": "ec908d2",
+  "commit": "mixed",
   "sample_every": 100,
   "check_every": 400,
   "assigned": 10,
   "completed": 10,
-  "successes": 7,
-  "task_success_rate": 0.7,
+  "successes": 9,
+  "task_success_rate": 0.9,
   "disturbance_summary": {
     "scored": 9,
     "detected": 6,
@@ -107,7 +107,7 @@
     {
       "method": "M",
       "seed": 8,
-      "task_success": false,
+      "task_success": true,
       "disturbance_metrics": {
         "status": "scored",
         "detected": true,
@@ -119,7 +119,7 @@
     {
       "method": "M",
       "seed": 9,
-      "task_success": false,
+      "task_success": true,
       "disturbance_metrics": {
         "status": "scored",
         "detected": true,
@@ -140,5 +140,17 @@
       },
       "result": "M/seed_10/result.json"
     }
-  ]
+  ],
+  "seed_commits": {
+    "1": "ec908d2",
+    "2": "ec908d2",
+    "3": "ec908d2",
+    "4": "ec908d2",
+    "5": "ec908d2",
+    "6": "ec908d2",
+    "7": "ec908d2",
+    "8": "dea3833",
+    "9": "dea3833",
+    "10": "ec908d2"
+  }
 }

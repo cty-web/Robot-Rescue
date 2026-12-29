@@ -1,0 +1,183 @@
+[
+  {
+    "run": "trace8",
+    "seed": 8,
+    "task_success": false,
+    "steps": 8800,
+    "contacts": [
+      {
+        "start": 4329,
+        "end": 4822,
+        "skill": "handover_adjust",
+        "actual_deg": 93.43461093994327,
+        "target_deg": 93.60113095190817,
+        "impulse": 2.4284073093814893
+      },
+      {
+        "start": 7963,
+        "end": 8800,
+        "skill": "handover_transfer",
+        "actual_deg": 93.24718371892895,
+        "target_deg": 93.41503561778201,
+        "impulse": 0.40145985231231845
+      }
+    ],
+    "segments": [
+      {
+        "skill": "handover_adjust",
+        "start": 1470,
+        "end": 1600,
+        "peak_abs_wrist_deg": 78.15469229487019,
+        "end_max_error_deg": 0.4462435792336237
+      },
+      {
+        "skill": "handover_adjust",
+        "start": 4135,
+        "end": 4506,
+        "peak_abs_wrist_deg": 94.10702257316352,
+        "end_max_error_deg": 10.177849297343588
+      },
+      {
+        "skill": "handover_adjust",
+        "start": 4801,
+        "end": 5548,
+        "peak_abs_wrist_deg": 93.88032859461079,
+        "end_max_error_deg": 0.32407198554959393
+      },
+      {
+        "skill": "handover_transfer",
+        "start": 7201,
+        "end": 8199,
+        "peak_abs_wrist_deg": 94.96257206859931,
+        "end_max_error_deg": 7.002391899367112
+      },
+      {
+        "skill": "recover_giver_retreat",
+        "start": 8401,
+        "end": 8574,
+        "peak_abs_wrist_deg": 95.59970577475644,
+        "end_max_error_deg": 22.223691299662203
+      }
+    ]
+  },
+  {
+    "run": "trace9",
+    "seed": 9,
+    "task_success": false,
+    "steps": 7600,
+    "contacts": [
+      {
+        "start": 4465,
+        "end": 7600,
+        "skill": "handover_adjust",
+        "actual_deg": 93.29388172228433,
+        "target_deg": 93.4142638064058,
+        "impulse": 0.18811976547220405
+      }
+    ],
+    "segments": [
+      {
+        "skill": "handover_adjust",
+        "start": 1595,
+        "end": 1600,
+        "peak_abs_wrist_deg": 50.046500180881345,
+        "end_max_error_deg": 0.007485887330346941
+      },
+      {
+        "skill": "handover_adjust",
+        "start": 4210,
+        "end": 4642,
+        "peak_abs_wrist_deg": 93.92049693711964,
+        "end_max_error_deg": 7.616296132157032
+      },
+      {
+        "skill": "handover_transfer",
+        "start": 6001,
+        "end": 6995,
+        "peak_abs_wrist_deg": 95.35860009705499,
+        "end_max_error_deg": 12.730554806234048
+      },
+      {
+        "skill": "recover_giver_retreat",
+        "start": 7201,
+        "end": 7377,
+        "peak_abs_wrist_deg": 95.52382920326677,
+        "end_max_error_deg": 16.016516981018516
+      }
+    ]
+  },
+  {
+    "run": "fix8",
+    "seed": 8,
+    "task_success": true,
+    "steps": 8400,
+    "contacts": [],
+    "segments": [
+      {
+        "skill": "handover_adjust",
+        "start": 1470,
+        "end": 1600,
+        "peak_abs_wrist_deg": 78.15469229487019,
+        "end_max_error_deg": 0.4462435792336237
+      },
+      {
+        "skill": "handover_adjust",
+        "start": 4135,
+        "end": 4710,
+        "peak_abs_wrist_deg": 77.87505752006071,
+        "end_max_error_deg": 0.2021667692432061
+      },
+      {
+        "skill": "handover_transfer",
+        "start": 6401,
+        "end": 7371,
+        "peak_abs_wrist_deg": 24.929032753482225,
+        "end_max_error_deg": 0.2080919583481986
+      },
+      {
+        "skill": "place",
+        "start": 7497,
+        "end": 8335,
+        "peak_abs_wrist_deg": 24.47765287199276,
+        "end_max_error_deg": 0.011748167372227425
+      }
+    ]
+  },
+  {
+    "run": "fix9",
+    "seed": 9,
+    "task_success": true,
+    "steps": 8400,
+    "contacts": [],
+    "segments": [
+      {
+        "skill": "handover_adjust",
+        "start": 1595,
+        "end": 1600,
+        "peak_abs_wrist_deg": 50.04505559587189,
+        "end_max_error_deg": 0.00730830241192848
+      },
+      {
+        "skill": "handover_adjust",
+        "start": 4203,
+        "end": 4722,
+        "peak_abs_wrist_deg": 50.280464895805544,
+        "end_max_error_deg": 0.20324252403747778
+      },
+      {
+        "skill": "handover_transfer",
+        "start": 6401,
+        "end": 7353,
+        "peak_abs_wrist_deg": 24.038135321544317,
+        "end_max_error_deg": 0.21544465698971038
+      },
+      {
+        "skill": "place",
+        "start": 7479,
+        "end": 8302,
+        "peak_abs_wrist_deg": 24.046527916486973,
+        "end_max_error_deg": 0.012036260877806258
+      }
+    ]
+  }
+]

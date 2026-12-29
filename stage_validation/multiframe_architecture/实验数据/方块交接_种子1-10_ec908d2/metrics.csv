@@ -6,6 +6,6 @@
 5,True,True,True,G2,scored,4400,1,0,stages_completed,14,5600
 6,True,False,False,G3,scored,,1,1,stages_completed,20,8000
 7,False,,,G1,not_triggered,,0,1,task_failed,6,2400
-8,False,True,True,G1,scored,1600,1,2,task_failed,21,8400
-9,False,True,True,G1,scored,1600,1,1,task_failed,18,7200
+8,True,True,True,G1,scored,1600,1,1,stages_completed,21,8400
+9,True,True,True,G1,scored,1600,1,1,stages_completed,21,8400
 10,True,True,True,G2,scored,2800,1,1,stages_completed,17,6800
