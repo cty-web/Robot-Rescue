@@ -674,6 +674,29 @@ class SkillExecutor:
                 raise
             self.grasp_search_diagnostics['result'] = 'searching_after_no_original_candidate'
             return self._search_downward_grasp(contact, args['pre_grasp_distance_m'], args['grasp_distance_m'])
+        # Keep the upright block in the collision world during transit only.
+        # The final approach deliberately brings the open fingers around it.
+        if (not horizontal_on_table and str(arm) == 'left' and not self.offset_case
+                and args['pre_grasp_distance_m'] > args['grasp_distance_m']):
+            attempts = self.grasp_search_diagnostics['upright_attempts'] = []
+            for face in [None, *contact]:
+                if face is not None:
+                    grasp = task.grasp_actor(task.box, arm_tag=arm,
+                        pre_grasp_dis=args['pre_grasp_distance_m'], grasp_dis=args['grasp_distance_m'],
+                        contact_point_id=[face])
+                moves = [item for item in grasp[1] if item.action == 'move']
+                if len(moves) != 2:
+                    raise PlanningFailure('upright grasp requires pre-grasp and approach')
+                goals = [('pre', moves[0].target_pose, moves[0].args.get('constraint_pose')),
+                         ('approach', moves[1].target_pose, moves[1].args.get('constraint_pose'))]
+                attempt = dict(face=face)
+                attempts.append(attempt)
+                self._grasp_paths = self._plan_chain(goals, attempt, guard_pre=True)
+                if self._grasp_paths:
+                    attempt['selected'] = True
+                    self.grasp_search_diagnostics['result'] = 'guarded_upright'
+                    return grasp
+            raise PlanningFailure('no guarded upright grasp path')
         if horizontal_on_table:
             moves = [item for item in grasp[1] if item.action == 'move']
             approach = t3d.quaternions.quat2mat(moves[0].target_pose[3:])[:, 0]

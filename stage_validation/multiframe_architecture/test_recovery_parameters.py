@@ -143,6 +143,28 @@ class RecoveryParameterTest(unittest.TestCase):
                 e.execute(dict(skill='handover'))
             adjust.assert_called_once()
 
+    def test_upright_grasp_guards_transit_and_preserves_approach(self):
+        moves = [SimpleNamespace(action='move', target_pose=[i], args=args)
+                 for i, args in enumerate(({}, {'constraint_pose': [1, 1, 1, 0, 0, 0]}))]
+        grasp = ('left', moves + [SimpleNamespace(action='close')])
+        task = SimpleNamespace(box=object(), grasp_actor=lambda *a, **k: grasp)
+        executor = SkillExecutor(task, 'left')
+        args = dict(pre_grasp_distance_m=.07, grasp_distance_m=0.)
+        with patch.object(executor, '_plan_chain', return_value=['checked']) as plan:
+            self.assertIs(executor._plan_grasp_group([0], args, False, False), grasp)
+            self.assertEqual(executor._grasp_paths, ['checked'])
+            self.assertTrue(plan.call_args.kwargs['guard_pre'])
+            self.assertEqual(plan.call_args.args[0], [('pre', [0], None),
+                            ('approach', [1], [1, 1, 1, 0, 0, 0])])
+            plan.side_effect = [None, None, ['alternate']]
+            executor._plan_grasp_group([0, 1], args, False, False)
+            self.assertEqual(executor._grasp_paths, ['alternate'])
+            self.assertEqual(executor.grasp_search_diagnostics['upright_attempts'][-1]['face'], 1)
+            plan.side_effect = None
+            plan.return_value = None
+            with self.assertRaises(PlanningFailure):
+                executor._plan_grasp_group([0], args, False, False)
+
     def test_grasp_nearest_selects_contact_group_by_current_tcp(self):
         class Box:
             config = {'scale': [0.03, 0.03, 0.1]}
@@ -156,11 +178,13 @@ class RecoveryParameterTest(unittest.TestCase):
             plan_success = True
             def grasp_actor(self, box, arm_tag, contact_point_id, **kwargs):
                 self.selected = contact_point_id
-                return ('left', [])
+                return ('left', [SimpleNamespace(action='move', target_pose=[i], args={})
+                                 for i in range(2)])
             def move(self, action): return True
         task = Task()
         executor = SkillExecutor(task, 'left')
-        executor.execute({'skill': 'grasp', 'target': 'current_target', 'contact': 'nearest'})
+        with patch.object(executor, '_plan_chain', return_value=['checked']), patch.object(executor, '_run_chain'):
+            executor.execute({'skill': 'grasp', 'target': 'current_target', 'contact': 'nearest'})
         self.assertEqual(task.selected, [4, 5, 6, 7])
         self.assertEqual(executor.grasp_search_diagnostics['selected_contact_group'], 'end')
         self.assertEqual(executor.grasp_search_diagnostics['gripper_to_contact_m'], {'side': 3., 'end': 1.})
