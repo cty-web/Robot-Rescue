@@ -1,0 +1,373 @@
+{
+  "version": 1,
+  "task": "handover_block",
+  "plan_seed": 3637383258,
+  "methods": [
+    "B1",
+    "B2",
+    "M"
+  ],
+  "cases": [
+    {
+      "case_id": 1,
+      "scene_seed": 1,
+      "group": "G3",
+      "reference": {
+        "seed": 1,
+        "execution": [
+          300,
+          5077
+        ],
+        "held": {
+          "lift": [
+            44,
+            176
+          ],
+          "handover": [
+            0,
+            372
+          ],
+          "place": [
+            0,
+            635
+          ]
+        },
+        "source_seed": 0
+      },
+      "stage": "handover",
+      "skill": "receiver_closed",
+      "arm": "right",
+      "occurrence": 1,
+      "radius_m": 0.04780294054591942,
+      "angle_rad": 3.883408770312461,
+      "world_offset_m": [
+        -0.03524237163359311,
+        -0.032297002437941806,
+        0.0
+      ]
+    },
+    {
+      "case_id": 2,
+      "scene_seed": 2,
+      "group": "G1",
+      "reference": {
+        "seed": 2,
+        "execution": [
+          300,
+          5077
+        ],
+        "held": {
+          "lift": [
+            44,
+            176
+          ],
+          "handover": [
+            0,
+            372
+          ],
+          "place": [
+            0,
+            635
+          ]
+        },
+        "source_seed": 0
+      },
+      "stage": "place",
+      "ratio": 0.6308304408550749,
+      "release_config": {
+        "skill": "place",
+        "arm": "right",
+        "trigger_step": 400,
+        "duration_steps": 100,
+        "opening": 1.0,
+        "mode": "held",
+        "occurrence": 1,
+        "max_triggers": 1
+      }
+    },
+    {
+      "case_id": 3,
+      "scene_seed": 3,
+      "group": "G1",
+      "reference": {
+        "seed": 3,
+        "execution": [
+          300,
+          5077
+        ],
+        "held": {
+          "lift": [
+            44,
+            176
+          ],
+          "handover": [
+            0,
+            372
+          ],
+          "place": [
+            0,
+            635
+          ]
+        },
+        "source_seed": 0
+      },
+      "stage": "lift",
+      "ratio": 0.27082782718312715,
+      "release_config": {
+        "skill": "lift",
+        "arm": "left",
+        "trigger_step": 79,
+        "duration_steps": 100,
+        "opening": 1.0,
+        "mode": "held",
+        "occurrence": 1,
+        "max_triggers": 1
+      }
+    },
+    {
+      "case_id": 4,
+      "scene_seed": 4,
+      "group": "G2",
+      "reference": {
+        "seed": 4,
+        "execution": [
+          300,
+          5077
+        ],
+        "held": {
+          "lift": [
+            44,
+            176
+          ],
+          "handover": [
+            0,
+            372
+          ],
+          "place": [
+            0,
+            635
+          ]
+        },
+        "source_seed": 0
+      },
+      "start_step": 3228,
+      "duration_steps": 341,
+      "mask": "black_rgb"
+    },
+    {
+      "case_id": 5,
+      "scene_seed": 5,
+      "group": "G2",
+      "reference": {
+        "seed": 5,
+        "execution": [
+          300,
+          5077
+        ],
+        "held": {
+          "lift": [
+            44,
+            176
+          ],
+          "handover": [
+            0,
+            372
+          ],
+          "place": [
+            0,
+            635
+          ]
+        },
+        "source_seed": 0
+      },
+      "start_step": 4001,
+      "duration_steps": 204,
+      "mask": "black_rgb"
+    },
+    {
+      "case_id": 6,
+      "scene_seed": 6,
+      "group": "G3",
+      "reference": {
+        "seed": 6,
+        "execution": [
+          300,
+          5077
+        ],
+        "held": {
+          "lift": [
+            44,
+            176
+          ],
+          "handover": [
+            0,
+            372
+          ],
+          "place": [
+            0,
+            635
+          ]
+        },
+        "source_seed": 0
+      },
+      "stage": "handover",
+      "skill": "receiver_closed",
+      "arm": "right",
+      "occurrence": 1,
+      "radius_m": 0.02585831391441377,
+      "angle_rad": 0.3406122355892021,
+      "world_offset_m": [
+        0.024372761956099966,
+        0.008638337405291076,
+        0.0
+      ]
+    },
+    {
+      "case_id": 7,
+      "scene_seed": 7,
+      "group": "G1",
+      "reference": {
+        "seed": 7,
+        "execution": [
+          300,
+          5077
+        ],
+        "held": {
+          "lift": [
+            44,
+            176
+          ],
+          "handover": [
+            0,
+            372
+          ],
+          "place": [
+            0,
+            635
+          ]
+        },
+        "source_seed": 0
+      },
+      "stage": "place",
+      "ratio": 0.5833228824640528,
+      "release_config": {
+        "skill": "place",
+        "arm": "right",
+        "trigger_step": 370,
+        "duration_steps": 100,
+        "opening": 1.0,
+        "mode": "held",
+        "occurrence": 1,
+        "max_triggers": 1
+      }
+    },
+    {
+      "case_id": 8,
+      "scene_seed": 8,
+      "group": "G1",
+      "reference": {
+        "seed": 8,
+        "execution": [
+          300,
+          5077
+        ],
+        "held": {
+          "lift": [
+            44,
+            176
+          ],
+          "handover": [
+            0,
+            372
+          ],
+          "place": [
+            0,
+            635
+          ]
+        },
+        "source_seed": 0
+      },
+      "stage": "lift",
+      "ratio": 0.3553748065860026,
+      "release_config": {
+        "skill": "lift",
+        "arm": "left",
+        "trigger_step": 90,
+        "duration_steps": 100,
+        "opening": 1.0,
+        "mode": "held",
+        "occurrence": 1,
+        "max_triggers": 1
+      }
+    },
+    {
+      "case_id": 9,
+      "scene_seed": 9,
+      "group": "G1",
+      "reference": {
+        "seed": 9,
+        "execution": [
+          300,
+          5077
+        ],
+        "held": {
+          "lift": [
+            44,
+            176
+          ],
+          "handover": [
+            0,
+            372
+          ],
+          "place": [
+            0,
+            635
+          ]
+        },
+        "source_seed": 0
+      },
+      "stage": "lift",
+      "ratio": 0.45985600618288747,
+      "release_config": {
+        "skill": "lift",
+        "arm": "left",
+        "trigger_step": 104,
+        "duration_steps": 100,
+        "opening": 1.0,
+        "mode": "held",
+        "occurrence": 1,
+        "max_triggers": 1
+      }
+    },
+    {
+      "case_id": 10,
+      "scene_seed": 10,
+      "group": "G2",
+      "reference": {
+        "seed": 10,
+        "execution": [
+          300,
+          5077
+        ],
+        "held": {
+          "lift": [
+            44,
+            176
+          ],
+          "handover": [
+            0,
+            372
+          ],
+          "place": [
+            0,
+            635
+          ]
+        },
+        "source_seed": 0
+      },
+      "start_step": 2727,
+      "duration_steps": 174,
+      "mask": "black_rgb"
+    }
+  ]
+}

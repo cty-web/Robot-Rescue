@@ -75,6 +75,10 @@ last_action.next_automatic_skill 表示控制器已安排后续技能。没有�
 抓取正常返回后由控制器执行抬升探测，闭爪本身不能证明已抓稳。last_action.grasp_probe 为 true
 时，依据本次图像判断方块是否离桌或可见掉落，然后决定继续或恢复。
 
+当 handover_transfer 报错且 handover_phase 为 giver_retreat 时，若图像明确显示红块仍在右爪中且未掉落，
+输出 status=recover、actions=[{"skill":"recover_giver_retreat"}]、resume=continue。看不清时用 uncertain。
+恢复完成后仅在未见异常时用 running。禁止将其他阶段的错误当作此恢复入口。
+
 本任务的恢复规则：
 0. 当画面显示方块横躺在桌面上时，禁止使用侧面接近的 grasp；只允许从上方接近。
    grasp 的 contact 参数只选择方块预设接触点，不能保证上方姿态；侧向候选被拒绝后，底层会自动

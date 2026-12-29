@@ -18,7 +18,7 @@ NUMERIC = {
                         'end_offset_fraction': (0.7, 0.5, 0.9),
                         'approach_angle_deg': (0.0, 0.0, 90.0)},
     'single_finger_hook': {'distance_m': (.16, .02, .20), 'approach_angle_deg': (35., 20., 55.)},
-    'check_grasp': {}, 'recover_dropped': {}, 'recover_slipping': {},
+    'check_grasp': {}, 'recover_dropped': {}, 'recover_slipping': {}, 'recover_giver_retreat': {},
     'align_held_x': {}, 'right_upright': {}, 'prepare_right_regrasp': {},
     'lift': {'distance_m': (0.1, 0.02, 0.2)},
     'move_by': {'x_m': (0.0, -0.2, 0.2), 'y_m': (0.0, -0.2, 0.2),
@@ -115,7 +115,7 @@ def validate_actions(actions):
         if not isinstance(action, dict) or action.get('skill') not in NUMERIC:
             raise ValueError('unknown or invalid skill')
         name = action['skill']
-        if (name in COMPOUND_RECOVERIES or name == 'recover_slipping') and len(actions) != 1:
+        if (name in COMPOUND_RECOVERIES or name in ('recover_slipping', 'recover_giver_retreat')) and len(actions) != 1:
             raise ValueError('a compound recovery must be the only requested action')
         allowed = {'skill', *NUMERIC[name]}
         if name in SHARED:
@@ -463,9 +463,15 @@ class SkillExecutor:
             self._start_offset_motion()
             if task.take_dense_action(controls) is not True:
                 raise RuntimeError('trajectory execution failed: ' + key)
+            if log.get('capture_joint_positions'):
+                log[key + '_contacts'] = [dict(bodies=[b.entity.name for b in c.bodies], impulses=[list(map(float, p.impulse)) for p in c.points]) for c in task.scene.get_contacts()]
+                log[key + '_target_rad'] = path['position'][-1].tolist()
+                log[key + '_before_settle_rad'] = np.asarray(entity.get_qpos())[idx].tolist()
             for _ in range(settle):
                 task.scene.step()
             actual = np.asarray(entity.get_qpos())[idx]
+            if log.get('capture_joint_positions'):
+                log[key + '_actual_rad'] = actual.tolist()
             error = np.abs(np.rad2deg(actual - path['position'][-1]))
             log[key + '_end_error_deg'] = error.tolist()
             if not np.isfinite(error).all() or error.max() > 2.:
@@ -1243,6 +1249,28 @@ class SkillExecutor:
         finally:
             set_block_obstacle(task, arm, False)
 
+    def recover_giver_retreat(self):
+        """Replan left-arm clearance after an interrupted giver retreat."""
+        from collision import set_block_obstacle
+        diag = self.handover_transfer_diagnostics
+        if diag.get('phase') != 'giver_retreat' or str(self.arm) != 'left':
+            raise PlanningFailure('giver retreat recovery requires interrupted handover')
+        recovery = diag['retreat_recovery'] = {'capture_joint_positions': True}
+        recovery['start_contacts'] = [dict(bodies=[b.entity.name for b in c.bodies], impulses=[list(map(float, p.impulse)) for p in c.points]) for c in self.task.scene.get_contacts()]
+        set_block_obstacle(self.task, self.arm, True)
+        try:
+            with self._using_arm('left'):
+                action = self.task.move_by_displacement(self.arm, z=0.05, move_axis='arm')
+                _, moves = action
+                paths = self._plan_chain([('retreat', moves[0].target_pose,
+                                           moves[0].args.get('constraint_pose'))], recovery)
+                if not paths or not self._clear_path('left', paths[0][2], recovery, 'retreat_checked'):
+                    raise PlanningFailure('no collision-free giver retreat')
+                self._run_chain(paths, recovery, settle=50)
+        finally:
+            set_block_obstacle(self.task, self.arm, False)
+        diag['phase'] = 'complete'
+
     def withdraw_receiver(self):
         diag = self.handover_transfer_diagnostics
         if diag['phase'] != 'receiver_closed':
@@ -1528,6 +1556,8 @@ class SkillExecutor:
                 self.vertical_only = False
             # The initial horizontal alignment prerequisite is now consumed.
             self.horizontal_left_grasp = False
+        elif name == 'recover_giver_retreat':
+            self.recover_giver_retreat()
         elif name == 'handover_transfer':
             self.receive_handover()
             self.finish_handover()

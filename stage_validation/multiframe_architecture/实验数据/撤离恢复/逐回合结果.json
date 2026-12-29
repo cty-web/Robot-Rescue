@@ -1,0 +1,1277 @@
+[
+  {
+    "version": "retreat_test",
+    "seed": 8,
+    "stop_reason": "task_failed",
+    "task_success": false,
+    "physics_steps": 8800,
+    "recoveries": 3,
+    "action": {
+      "type": "skill_failed",
+      "skill": "recover_giver_retreat",
+      "parameters": {
+        "skill": "recover_giver_retreat"
+      },
+      "skill_completed": false,
+      "end_step": 8524,
+      "error": "RuntimeError: trajectory tracking error: retreat",
+      "error_code": "execution_error"
+    },
+    "diagnostics": {
+      "retreat": "Success",
+      "retreat_travel_deg": [
+        5.431566050944804,
+        1.6653913649458691,
+        1.8124316773979035,
+        2.8841669053483594,
+        5.440798919237928,
+        3.113593706621028
+      ],
+      "retreat_arm_gap_m": 0.11550031705093247,
+      "retreat_checked_arm_gap_m": 0.11550031705093247,
+      "retreat_start_error_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "retreat_end_error_deg": [
+        0.37984487414360046,
+        10.974242210388184,
+        16.209951400756836,
+        25.854328155517578,
+        4.920843601226807,
+        1.7021095752716064
+      ]
+    },
+    "disturbance": {
+      "case": {
+        "case_id": 8,
+        "scene_seed": 8,
+        "group": "G1",
+        "reference": {
+          "seed": 8,
+          "execution": [
+            300,
+            5077
+          ],
+          "held": {
+            "lift": [
+              44,
+              176
+            ],
+            "handover": [
+              0,
+              372
+            ],
+            "place": [
+              0,
+              635
+            ]
+          },
+          "source_seed": 0
+        },
+        "stage": "lift",
+        "ratio": 0.3553748065860026,
+        "release_config": {
+          "skill": "lift",
+          "arm": "left",
+          "trigger_step": 90,
+          "duration_steps": 100,
+          "opening": 1.0,
+          "mode": "held",
+          "occurrence": 1,
+          "max_triggers": 1
+        }
+      },
+      "status": "injected",
+      "triggers": 1
+    },
+    "gripper_release": {
+      "config": {
+        "skill": "lift",
+        "arm": "left",
+        "trigger_step": 90,
+        "trigger_ratio": null,
+        "reference_steps": null,
+        "opening": 1.0,
+        "duration_steps": 100,
+        "occurrence": 1,
+        "max_triggers": 1,
+        "mode": "held",
+        "seed": null
+      },
+      "seed": 8,
+      "triggers": 1,
+      "status": "injected",
+      "attempts": [
+        {
+          "occurrence": 1,
+          "start_step": 1295,
+          "trigger_step": 1385,
+          "applied_steps": 84,
+          "status": "injected",
+          "samples": [
+            {
+              "step": 1385,
+              "finger_qpos": [
+                0.030742112547159195,
+                0.028312047943472862
+              ],
+              "opening": 0.7186741862784732,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.14205555617809296,
+                0.19527862966060638,
+                0.8851580023765564
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1386,
+              "finger_qpos": [
+                0.031037647277116776,
+                0.02862449549138546
+              ],
+              "opening": 0.7242012978954748,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.1421700417995453,
+                0.1955304741859436,
+                0.8860369920730591
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1395,
+              "finger_qpos": [
+                0.033472396433353424,
+                0.03141297772526741
+              ],
+              "opening": 0.7716852196238257,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.14337100088596344,
+                0.197068989276886,
+                0.8878448009490967
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1405,
+              "finger_qpos": [
+                0.035518284887075424,
+                0.03382526710629463
+              ],
+              "opening": 0.812214109030637,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.14428535103797913,
+                0.19727645814418793,
+                0.8755139708518982
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1415,
+              "finger_qpos": [
+                0.03718244284391403,
+                0.03579190373420715
+              ],
+              "opening": 0.8452213325283744,
+              "contacts": [
+                true,
+                false
+              ],
+              "object_xyz": [
+                -0.14494004845619202,
+                0.19652797281742096,
+                0.8479235172271729
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1425,
+              "finger_qpos": [
+                0.038531091064214706,
+                0.037400517612695694
+              ],
+              "opening": 0.8721055334264582,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.14562861621379852,
+                0.19687923789024353,
+                0.8416004776954651
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1435,
+              "finger_qpos": [
+                0.0396231934428215,
+                0.03871805965900421
+              ],
+              "opening": 0.8940113918347792,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.14628912508487701,
+                0.19739599525928497,
+                0.8418933749198914
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1445,
+              "finger_qpos": [
+                0.040502432733774185,
+                0.03980283439159393
+              ],
+              "opening": 0.9118660647760739,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.14681939780712128,
+                0.19785761833190918,
+                0.8421387672424316
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1455,
+              "finger_qpos": [
+                0.04120757430791855,
+                0.040698375552892685
+              ],
+              "opening": 0.9264177260073749,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.1471465826034546,
+                0.1982194036245346,
+                0.8423010110855103
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1465,
+              "finger_qpos": [
+                0.041779905557632446,
+                0.04143013805150986
+              ],
+              "opening": 0.9382731237194755,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.14727909862995148,
+                0.19848859310150146,
+                0.8423847556114197
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1469,
+              "finger_qpos": [
+                0.04198739677667618,
+                0.041673123836517334
+              ],
+              "opening": 0.9423683692108502,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.14727771282196045,
+                0.19857071340084076,
+                0.8423967361450195
+              ],
+              "table_contact": true
+            }
+          ],
+          "nominal_targets": [
+            -0.009999999776482582,
+            -0.009999999776482582
+          ],
+          "override_targets": [
+            0.04500000178813934,
+            0.04500000178813934
+          ],
+          "end_step": 1469,
+          "truncated": true
+        }
+      ]
+    }
+  },
+  {
+    "version": "retreat_test",
+    "seed": 9,
+    "stop_reason": "task_failed",
+    "task_success": false,
+    "physics_steps": 7600,
+    "recoveries": 2,
+    "action": {
+      "type": "skill_failed",
+      "skill": "recover_giver_retreat",
+      "parameters": {
+        "skill": "recover_giver_retreat"
+      },
+      "skill_completed": false,
+      "end_step": 7327,
+      "error": "RuntimeError: trajectory tracking error: retreat",
+      "error_code": "execution_error"
+    },
+    "diagnostics": {
+      "retreat": "Success",
+      "retreat_travel_deg": [
+        5.196517417015833,
+        2.1980368371801435,
+        3.3166715590664917,
+        0.6146380512388693,
+        5.215040676601496,
+        1.7985700219207743
+      ],
+      "retreat_arm_gap_m": 0.11538547525886247,
+      "retreat_checked_arm_gap_m": 0.11538547525886247,
+      "retreat_start_error_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "retreat_end_error_deg": [
+        0.21974702179431915,
+        8.37165355682373,
+        11.941656112670898,
+        17.805068969726562,
+        5.127217769622803,
+        1.119673490524292
+      ]
+    },
+    "disturbance": {
+      "case": {
+        "case_id": 9,
+        "scene_seed": 9,
+        "group": "G1",
+        "reference": {
+          "seed": 9,
+          "execution": [
+            300,
+            5077
+          ],
+          "held": {
+            "lift": [
+              44,
+              176
+            ],
+            "handover": [
+              0,
+              372
+            ],
+            "place": [
+              0,
+              635
+            ]
+          },
+          "source_seed": 0
+        },
+        "stage": "lift",
+        "ratio": 0.45985600618288747,
+        "release_config": {
+          "skill": "lift",
+          "arm": "left",
+          "trigger_step": 104,
+          "duration_steps": 100,
+          "opening": 1.0,
+          "mode": "held",
+          "occurrence": 1,
+          "max_triggers": 1
+        }
+      },
+      "status": "injected",
+      "triggers": 1
+    },
+    "gripper_release": {
+      "config": {
+        "skill": "lift",
+        "arm": "left",
+        "trigger_step": 104,
+        "trigger_ratio": null,
+        "reference_steps": null,
+        "opening": 1.0,
+        "duration_steps": 100,
+        "occurrence": 1,
+        "max_triggers": 1,
+        "mode": "held",
+        "seed": null
+      },
+      "seed": 9,
+      "triggers": 1,
+      "status": "injected",
+      "attempts": [
+        {
+          "occurrence": 1,
+          "start_step": 1411,
+          "trigger_step": 1515,
+          "applied_steps": 79,
+          "status": "injected",
+          "samples": [
+            {
+              "step": 1515,
+              "finger_qpos": [
+                0.0308325607329607,
+                0.02825448103249073
+              ],
+              "opening": 0.7189731069586494,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.07572155445814133,
+                0.24361079931259155,
+                0.8872167468070984
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1516,
+              "finger_qpos": [
+                0.03112148679792881,
+                0.028561348095536232
+              ],
+              "opening": 0.7243894081224096,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.07586896419525146,
+                0.24382950365543365,
+                0.8880908489227295
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1525,
+              "finger_qpos": [
+                0.03353569656610489,
+                0.03135494142770767
+              ],
+              "opening": 0.7717330726710233,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.07697709649801254,
+                0.24535222351551056,
+                0.8897233009338379
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1535,
+              "finger_qpos": [
+                0.03556206449866295,
+                0.0337863452732563
+              ],
+              "opening": 0.8122582706538114,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.07767002284526825,
+                0.24616821110248566,
+                0.8769182562828064
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1545,
+              "finger_qpos": [
+                0.03720792010426521,
+                0.035770852118730545
+              ],
+              "opening": 0.8452615656635978,
+              "contacts": [
+                true,
+                false
+              ],
+              "object_xyz": [
+                -0.07823552191257477,
+                0.24677766859531403,
+                0.848518431186676
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1555,
+              "finger_qpos": [
+                0.0385468490421772,
+                0.03738925978541374
+              ],
+              "opening": 0.8721464438871904,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.07831338793039322,
+                0.2463376522064209,
+                0.8410159349441528
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1565,
+              "finger_qpos": [
+                0.03963175788521767,
+                0.03871386498212814
+              ],
+              "opening": 0.894051116975871,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.07856950163841248,
+                0.2456381469964981,
+                0.8407209515571594
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1575,
+              "finger_qpos": [
+                0.040509313344955444,
+                0.03979957848787308
+              ],
+              "opening": 0.9118990166620775,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.07887768000364304,
+                0.24471279978752136,
+                0.8403236865997314
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1585,
+              "finger_qpos": [
+                0.041219018399715424,
+                0.040689241141080856
+              ],
+              "opening": 0.926438723098148,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.07918006926774979,
+                0.2436034232378006,
+                0.8401581645011902
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1594,
+              "finger_qpos": [
+                0.0417487695813179,
+                0.041343603283166885
+              ],
+              "opening": 0.9372033896771345,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.07937005162239075,
+                0.242733433842659,
+                0.8405275940895081
+              ],
+              "table_contact": true
+            }
+          ],
+          "nominal_targets": [
+            -0.009999999776482582,
+            -0.009999999776482582
+          ],
+          "override_targets": [
+            0.04500000178813934,
+            0.04500000178813934
+          ],
+          "end_step": 1594,
+          "truncated": true
+        }
+      ]
+    }
+  },
+  {
+    "version": "retreat_settle",
+    "seed": 8,
+    "stop_reason": "task_failed",
+    "task_success": false,
+    "physics_steps": 8800,
+    "recoveries": 3,
+    "action": {
+      "type": "skill_failed",
+      "skill": "recover_giver_retreat",
+      "parameters": {
+        "skill": "recover_giver_retreat"
+      },
+      "skill_completed": false,
+      "end_step": 8574,
+      "error": "RuntimeError: trajectory tracking error: retreat",
+      "error_code": "execution_error"
+    },
+    "diagnostics": {
+      "retreat": "Success",
+      "retreat_travel_deg": [
+        5.431566050944804,
+        1.6653913649458691,
+        1.8124316773979035,
+        2.8841669053483594,
+        5.440798919237928,
+        3.113593706621028
+      ],
+      "retreat_arm_gap_m": 0.11550031705093247,
+      "retreat_start_error_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "retreat_end_error_deg": [
+        0.6773340702056885,
+        11.05752944946289,
+        17.389413833618164,
+        22.223690032958984,
+        4.961394309997559,
+        1.7418382167816162
+      ]
+    },
+    "disturbance": {
+      "case": {
+        "case_id": 8,
+        "scene_seed": 8,
+        "group": "G1",
+        "reference": {
+          "seed": 8,
+          "execution": [
+            300,
+            5077
+          ],
+          "held": {
+            "lift": [
+              44,
+              176
+            ],
+            "handover": [
+              0,
+              372
+            ],
+            "place": [
+              0,
+              635
+            ]
+          },
+          "source_seed": 0
+        },
+        "stage": "lift",
+        "ratio": 0.3553748065860026,
+        "release_config": {
+          "skill": "lift",
+          "arm": "left",
+          "trigger_step": 90,
+          "duration_steps": 100,
+          "opening": 1.0,
+          "mode": "held",
+          "occurrence": 1,
+          "max_triggers": 1
+        }
+      },
+      "status": "injected",
+      "triggers": 1
+    },
+    "gripper_release": {
+      "config": {
+        "skill": "lift",
+        "arm": "left",
+        "trigger_step": 90,
+        "trigger_ratio": null,
+        "reference_steps": null,
+        "opening": 1.0,
+        "duration_steps": 100,
+        "occurrence": 1,
+        "max_triggers": 1,
+        "mode": "held",
+        "seed": null
+      },
+      "seed": 8,
+      "triggers": 1,
+      "status": "injected",
+      "attempts": [
+        {
+          "occurrence": 1,
+          "start_step": 1295,
+          "trigger_step": 1385,
+          "applied_steps": 84,
+          "status": "injected",
+          "samples": [
+            {
+              "step": 1385,
+              "finger_qpos": [
+                0.030742112547159195,
+                0.028312047943472862
+              ],
+              "opening": 0.7186741862784732,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.14205555617809296,
+                0.19527862966060638,
+                0.8851580023765564
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1386,
+              "finger_qpos": [
+                0.031037647277116776,
+                0.02862449549138546
+              ],
+              "opening": 0.7242012978954748,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.1421700417995453,
+                0.1955304741859436,
+                0.8860369920730591
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1395,
+              "finger_qpos": [
+                0.033472396433353424,
+                0.03141297772526741
+              ],
+              "opening": 0.7716852196238257,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.14337100088596344,
+                0.197068989276886,
+                0.8878448009490967
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1405,
+              "finger_qpos": [
+                0.035518284887075424,
+                0.03382526710629463
+              ],
+              "opening": 0.812214109030637,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.14428535103797913,
+                0.19727645814418793,
+                0.8755139708518982
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1415,
+              "finger_qpos": [
+                0.03718244284391403,
+                0.03579190373420715
+              ],
+              "opening": 0.8452213325283744,
+              "contacts": [
+                true,
+                false
+              ],
+              "object_xyz": [
+                -0.14494004845619202,
+                0.19652797281742096,
+                0.8479235172271729
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1425,
+              "finger_qpos": [
+                0.038531091064214706,
+                0.037400517612695694
+              ],
+              "opening": 0.8721055334264582,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.14562861621379852,
+                0.19687923789024353,
+                0.8416004776954651
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1435,
+              "finger_qpos": [
+                0.0396231934428215,
+                0.03871805965900421
+              ],
+              "opening": 0.8940113918347792,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.14628912508487701,
+                0.19739599525928497,
+                0.8418933749198914
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1445,
+              "finger_qpos": [
+                0.040502432733774185,
+                0.03980283439159393
+              ],
+              "opening": 0.9118660647760739,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.14681939780712128,
+                0.19785761833190918,
+                0.8421387672424316
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1455,
+              "finger_qpos": [
+                0.04120757430791855,
+                0.040698375552892685
+              ],
+              "opening": 0.9264177260073749,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.1471465826034546,
+                0.1982194036245346,
+                0.8423010110855103
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1465,
+              "finger_qpos": [
+                0.041779905557632446,
+                0.04143013805150986
+              ],
+              "opening": 0.9382731237194755,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.14727909862995148,
+                0.19848859310150146,
+                0.8423847556114197
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1469,
+              "finger_qpos": [
+                0.04198739677667618,
+                0.041673123836517334
+              ],
+              "opening": 0.9423683692108502,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.14727771282196045,
+                0.19857071340084076,
+                0.8423967361450195
+              ],
+              "table_contact": true
+            }
+          ],
+          "nominal_targets": [
+            -0.009999999776482582,
+            -0.009999999776482582
+          ],
+          "override_targets": [
+            0.04500000178813934,
+            0.04500000178813934
+          ],
+          "end_step": 1469,
+          "truncated": true
+        }
+      ]
+    }
+  },
+  {
+    "version": "retreat_settle",
+    "seed": 9,
+    "stop_reason": "task_failed",
+    "task_success": false,
+    "physics_steps": 7600,
+    "recoveries": 2,
+    "action": {
+      "type": "skill_failed",
+      "skill": "recover_giver_retreat",
+      "parameters": {
+        "skill": "recover_giver_retreat"
+      },
+      "skill_completed": false,
+      "end_step": 7377,
+      "error": "RuntimeError: trajectory tracking error: retreat",
+      "error_code": "execution_error"
+    },
+    "diagnostics": {
+      "retreat": "Success",
+      "retreat_travel_deg": [
+        5.196517417015833,
+        2.1980368371801435,
+        3.3166715590664917,
+        0.6146380512388693,
+        5.215040676601496,
+        1.7985700219207743
+      ],
+      "retreat_arm_gap_m": 0.11538547525886247,
+      "retreat_checked_arm_gap_m": 0.11538547525886247,
+      "retreat_start_error_deg": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "retreat_end_error_deg": [
+        0.5366338491439819,
+        8.218042373657227,
+        12.095895767211914,
+        16.016515731811523,
+        5.134368896484375,
+        1.1338311433792114
+      ]
+    },
+    "disturbance": {
+      "case": {
+        "case_id": 9,
+        "scene_seed": 9,
+        "group": "G1",
+        "reference": {
+          "seed": 9,
+          "execution": [
+            300,
+            5077
+          ],
+          "held": {
+            "lift": [
+              44,
+              176
+            ],
+            "handover": [
+              0,
+              372
+            ],
+            "place": [
+              0,
+              635
+            ]
+          },
+          "source_seed": 0
+        },
+        "stage": "lift",
+        "ratio": 0.45985600618288747,
+        "release_config": {
+          "skill": "lift",
+          "arm": "left",
+          "trigger_step": 104,
+          "duration_steps": 100,
+          "opening": 1.0,
+          "mode": "held",
+          "occurrence": 1,
+          "max_triggers": 1
+        }
+      },
+      "status": "injected",
+      "triggers": 1
+    },
+    "gripper_release": {
+      "config": {
+        "skill": "lift",
+        "arm": "left",
+        "trigger_step": 104,
+        "trigger_ratio": null,
+        "reference_steps": null,
+        "opening": 1.0,
+        "duration_steps": 100,
+        "occurrence": 1,
+        "max_triggers": 1,
+        "mode": "held",
+        "seed": null
+      },
+      "seed": 9,
+      "triggers": 1,
+      "status": "injected",
+      "attempts": [
+        {
+          "occurrence": 1,
+          "start_step": 1411,
+          "trigger_step": 1515,
+          "applied_steps": 79,
+          "status": "injected",
+          "samples": [
+            {
+              "step": 1515,
+              "finger_qpos": [
+                0.0308325607329607,
+                0.02825448103249073
+              ],
+              "opening": 0.7189731069586494,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.07572155445814133,
+                0.24361079931259155,
+                0.8872167468070984
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1516,
+              "finger_qpos": [
+                0.03112148679792881,
+                0.028561348095536232
+              ],
+              "opening": 0.7243894081224096,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.07586896419525146,
+                0.24382950365543365,
+                0.8880908489227295
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1525,
+              "finger_qpos": [
+                0.03353569656610489,
+                0.03135494142770767
+              ],
+              "opening": 0.7717330726710233,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.07697709649801254,
+                0.24535222351551056,
+                0.8897233009338379
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1535,
+              "finger_qpos": [
+                0.03556206449866295,
+                0.0337863452732563
+              ],
+              "opening": 0.8122582706538114,
+              "contacts": [
+                true,
+                true
+              ],
+              "object_xyz": [
+                -0.07767002284526825,
+                0.24616821110248566,
+                0.8769182562828064
+              ],
+              "table_contact": false
+            },
+            {
+              "step": 1545,
+              "finger_qpos": [
+                0.03720792010426521,
+                0.035770852118730545
+              ],
+              "opening": 0.8452615656635978,
+              "contacts": [
+                true,
+                false
+              ],
+              "object_xyz": [
+                -0.07823552191257477,
+                0.24677766859531403,
+                0.848518431186676
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1555,
+              "finger_qpos": [
+                0.0385468490421772,
+                0.03738925978541374
+              ],
+              "opening": 0.8721464438871904,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.07831338793039322,
+                0.2463376522064209,
+                0.8410159349441528
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1565,
+              "finger_qpos": [
+                0.03963175788521767,
+                0.03871386498212814
+              ],
+              "opening": 0.894051116975871,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.07856950163841248,
+                0.2456381469964981,
+                0.8407209515571594
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1575,
+              "finger_qpos": [
+                0.040509313344955444,
+                0.03979957848787308
+              ],
+              "opening": 0.9118990166620775,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.07887768000364304,
+                0.24471279978752136,
+                0.8403236865997314
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1585,
+              "finger_qpos": [
+                0.041219018399715424,
+                0.040689241141080856
+              ],
+              "opening": 0.926438723098148,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.07918006926774979,
+                0.2436034232378006,
+                0.8401581645011902
+              ],
+              "table_contact": true
+            },
+            {
+              "step": 1594,
+              "finger_qpos": [
+                0.0417487695813179,
+                0.041343603283166885
+              ],
+              "opening": 0.9372033896771345,
+              "contacts": [
+                false,
+                false
+              ],
+              "object_xyz": [
+                -0.07937005162239075,
+                0.242733433842659,
+                0.8405275940895081
+              ],
+              "table_contact": true
+            }
+          ],
+          "nominal_targets": [
+            -0.009999999776482582,
+            -0.009999999776482582
+          ],
+          "override_targets": [
+            0.04500000178813934,
+            0.04500000178813934
+          ],
+          "end_step": 1594,
+          "truncated": true
+        }
+      ]
+    }
+  }
+]

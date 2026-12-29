@@ -233,7 +233,8 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
                 raise RecoveryRequested(dict(record['observations'][-1]['decision'],
                     status='recover', resume='retry_stage', actions=[{'skill':'recover_dropped'}]))
             required = (action['type'] == 'skill_failed' or action.get('final_action')
-                        or action.get('handover_checkpoint'))
+                        or action.get('handover_checkpoint')
+                        or action.get('skill') == 'recover_giver_retreat')
             if not clock.due(scene.steps) and not required:
                 return dict(status='running', actions=[], resume='continue', evidence='')
             if len(record['observations']) >= max_model_calls:
@@ -514,6 +515,8 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
                 # Only the pass/fail result is public in normal mode; the
                 # measured pose and angle remain in the diagnostic record.
                 label['verticality_verified'] = error is None
+            if action['skill'] == 'handover_transfer' and error:
+                label['handover_phase'] = getattr(executor, 'handover_transfer_diagnostics', {}).get('phase')
             if error:
                 label['error'] = error
                 label['error_code'] = error_code
@@ -531,6 +534,8 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
             if action['skill'] in ('right_upright', 'place') or (
                     action.get('arm') == 'right' and action['skill'] in ('grasp', 'lift', 'align_held_x')):
                 skill_record['right_grip'] = getattr(executor, 'right_grip_diagnostics', {})
+            if action['skill'] == 'recover_giver_retreat':
+                skill_record['handover_transfer'] = dict(getattr(executor, 'handover_transfer_diagnostics', {}))
             if action['skill'] == 'recover_dropped':
                 skill_record['drop_recovery'] = getattr(executor, 'drop_diagnostics', {})
             if action['skill'] == 'single_finger_hook':
@@ -884,6 +889,16 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
                              if direct else 0)
                     continue
                 failed_skill = decision.get('_failed_skill')
+                if actions == [{'skill': 'recover_giver_retreat'}]:
+                    if (current_stage != 'handover_transfer' or failed_skill != 'handover_transfer'
+                            or executor.handover_transfer_diagnostics.get('phase') != 'giver_retreat'):
+                        raise EpisodeStop('invalid_giver_retreat_recovery')
+                    label, frames = execute_skill(actions[0])
+                    result = observe(label, frames)
+                    if not label['skill_completed'] or result['status'] != 'running':
+                        raise EpisodeStop('giver_retreat_recovery_unconfirmed')
+                    index += 1
+                    continue
                 try:
                     if actions[0]['skill'] in COMPOUND_RECOVERIES:
                         index = run_compound(actions[0], decision)
