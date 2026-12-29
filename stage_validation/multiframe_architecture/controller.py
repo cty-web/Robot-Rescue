@@ -76,6 +76,30 @@ class FrameScene:
         self.release = None
         self.video_writer = None
         self.video_frames = 0
+        self.trace_left = os.environ.get('TRACE_LEFT_CONTACTS') == '1'
+        self.active_skill = 'idle'
+
+    def trace_left_contacts(self):
+        robot = self.task.robot
+        entity = robot.left_entity
+        joints = entity.get_active_joints()
+        names = [j.get_name() for j in joints]
+        indices = [names.index(name) for name in robot.left_arm_joints_name]
+        actual = entity.get_qpos()
+        pairs = {}
+        for contact in self.scene.get_contacts():
+            links = sorted(body.entity.name for body in contact.bodies)
+            if not all(name.startswith('fl_') for name in links):
+                continue
+            peak = max((math.hypot(*point.impulse) for point in contact.points), default=0.)
+            if peak > 1e-6:
+                pairs['+'.join(links)] = peak
+        row = dict(step=self.steps, skill=self.active_skill, contacts=pairs,
+                   actual=[math.degrees(actual[i]) for i in indices],
+                   target=[math.degrees(joints[i].get_drive_target()[0]) for i in indices])
+        with (self.out / 'left_contacts.jsonl').open('a') as stream:
+            print(json.dumps(row), file=stream)
+
 
     def __getattr__(self, name):
         return getattr(self.scene, name)
@@ -117,6 +141,8 @@ class FrameScene:
         else:
             self.release.step(self.steps, self.scene.step)
         self.steps += 1
+        if self.trace_left:
+            self.trace_left_contacts()
         if self.steps % 25 == 0:
             self.capture_video()
         if self.steps % self.sample_every == 0:
@@ -436,6 +462,7 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
             dropped = False
             if continuous:
                 scene.before_step = progress_monitor(action)
+            scene.active_skill = action['skill']
             scene.motion_check = motion_monitor(action)
             offset_error = 'aborted'
             if disturbance:
@@ -476,6 +503,7 @@ def run_episode(seed, monitor, output_root, camera='head_camera', frame_count=4,
             finally:
                 scene.before_step = None
                 scene.motion_check = None
+                scene.active_skill = 'idle'
                 if disturbance and executor.offset_case is not None:
                     executor.offset_case.end(scene.steps, error_code or offset_error)
                     executor.offset_case = None

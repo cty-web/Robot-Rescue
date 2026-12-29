@@ -308,6 +308,7 @@ class RecoveryParameterTest(unittest.TestCase):
                                move_by_displacement=lambda arm, **kw: ('retreat', arm))
         executor = SkillExecutor(task, Arm('left'))
         executor._move = events.append
+        executor._checked_left_retreat = lambda distances, attempts: events.append(('retreat', executor.arm))
         collision = types.ModuleType('collision')
         collision.set_block_obstacle = lambda task, arm, enabled: events.append(('obstacle', arm, enabled))
         with patch.dict(sys.modules, {'collision': collision}):
@@ -352,6 +353,7 @@ class RecoveryParameterTest(unittest.TestCase):
                 p=np.zeros(3), q=[0., 1., 0., 0.] if fail_retreat else [1., 0., 0., 0.]))
             executor = SkillExecutor(task, Arm('left'))
             executor._right_face_grasp = lambda arm, ids, axis: task.grasp_actor(contact_point_id=ids)
+            executor._checked_left_retreat = lambda distances, attempts: move("retreat")
             executor.handover_ready = True
             with patch.dict(sys.modules, {'collision': collision}), patch.object(executor, '_move', side_effect=move):
                 if fail_retreat:

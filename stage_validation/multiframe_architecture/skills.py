@@ -10,6 +10,22 @@ import transforms3d as t3d
 
 from envs.utils import Action
 
+# ALOHA fl_link4/6 contact was measured near +93 degrees of fl_joint5.
+LEFT_WRIST_LIMIT_DEG = 90.
+
+
+def left_wrist_safe(names, positions, diagnostics):
+    if 'fl_joint5' not in names:
+        return True
+    samples = np.asarray(positions)[:, names.index('fl_joint5')]
+    peak = float(np.rad2deg(np.max(np.abs(samples))))
+    diagnostics['peak_wrist_bend_deg'] = peak
+    if not peak <= LEFT_WRIST_LIMIT_DEG:
+        diagnostics['rejected'] = 'left_wrist_bend'
+        return False
+    return True
+
+
 # Each value is (default, minimum, maximum); enum and target are handled below.
 NUMERIC = {
     'grasp': {'pre_grasp_distance_m': (0.07, 0.02, 0.15),
@@ -259,7 +275,6 @@ class SkillExecutor:
         self.handover_adjust_diagnostics.update(excluded_angles=sorted(self.failed_receiver_angles),
                                                 vertical_only=self.vertical_only)
         names = list(getattr(robot, f'{side}_arm_joints_name'))
-        wrist = names.index('fl_joint5') if 'fl_joint5' in names else None
         for tilt, direction, angle in ((t, d, a) for t, d in candidates for a in angles):
             yaws = [turn - angle for turn in (0., 90., -90., 180.)] if angle else [0.]
             options = []
@@ -294,11 +309,9 @@ class SkillExecutor:
                 if np.any(travel > travel_limit_deg):
                     attempt['rejected'] = 'joint_travel_limit'
                     continue
-                # On ALOHA joint 5 folds link 6 back towards link 4.
-                bend = 0.
-                if angle and wrist is not None:
-                    bend = float(np.degrees(np.abs(positions[:, wrist]).max()))
-                    attempt['peak_wrist_bend_deg'] = bend
+                if not left_wrist_safe(names, positions, attempt):
+                    continue
+                bend = attempt.get('peak_wrist_bend_deg', 0.) if angle else 0.
                 options.append(((bend, travel.sum()), yaw, path, predicted, center, attempt))
             feasible = []
             for (bend, travel), yaw, path, predicted, center, attempt in options:
@@ -379,6 +392,8 @@ class SkillExecutor:
         path = robot.left_plan_path(target, last_qpos=qpos)
         if not self._check_arm_path(path, qpos[indices], shift, 'shift'):
             raise PlanningFailure('left shift failed: ' + shift['shift_failure'])
+        if not left_wrist_safe(robot.left_arm_joints_name, path['position'], shift):
+            raise PlanningFailure('left shift exceeds wrist bend limit')
         task.left_joint_path.append(path)
         controls = dict(left_arm=path, right_arm=None, left_gripper=None, right_gripper=None)
         if task.take_dense_action(controls) is not True:
@@ -1245,9 +1260,33 @@ class SkillExecutor:
             self.handover_transfer_diagnostics['phase'] = 'giver_retreat'
         set_block_obstacle(task, arm, True)
         try:
-            self._move(task.move_by_displacement(arm, z=0.1, move_axis='arm'))
+            if giving and str(arm) == 'left':
+                log = self.handover_transfer_diagnostics['giver_paths'] = []
+                self._checked_left_retreat((.10, .075, .05), log)
+            else:
+                self._move(task.move_by_displacement(arm, z=0.1, move_axis='arm'))
         finally:
             set_block_obstacle(task, arm, False)
+
+    def _checked_left_retreat(self, distances, attempts):
+        for distance in distances:
+            log = dict(distance_m=distance, capture_joint_positions=True)
+            attempts.append(log)
+            _, moves = self.task.move_by_displacement(self.arm, z=distance, move_axis='arm')
+            paths = self._plan_chain([('retreat', moves[0].target_pose,
+                                       moves[0].args.get('constraint_pose'))], log)
+            if not paths:
+                continue
+            path = paths[0][2]
+            if not left_wrist_safe(self.task.robot.left_arm_joints_name, path['position'], log):
+                continue
+            if not self._clear_path('left', path, log, 'retreat_checked'):
+                log['rejected'] = 'arm_collision'
+                continue
+            log['selected'] = True
+            self._run_chain(paths, log, settle=50)
+            return
+        raise PlanningFailure('no collision-free giver retreat within wrist limit')
 
     def recover_giver_retreat(self):
         """Replan left-arm clearance after an interrupted giver retreat."""
@@ -1260,13 +1299,8 @@ class SkillExecutor:
         set_block_obstacle(self.task, self.arm, True)
         try:
             with self._using_arm('left'):
-                action = self.task.move_by_displacement(self.arm, z=0.05, move_axis='arm')
-                _, moves = action
-                paths = self._plan_chain([('retreat', moves[0].target_pose,
-                                           moves[0].args.get('constraint_pose'))], recovery)
-                if not paths or not self._clear_path('left', paths[0][2], recovery, 'retreat_checked'):
-                    raise PlanningFailure('no collision-free giver retreat')
-                self._run_chain(paths, recovery, settle=50)
+                recovery['attempts'] = []
+                self._checked_left_retreat((.05,), recovery['attempts'])
         finally:
             set_block_obstacle(self.task, self.arm, False)
         diag['phase'] = 'complete'

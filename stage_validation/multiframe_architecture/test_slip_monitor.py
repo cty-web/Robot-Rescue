@@ -62,7 +62,7 @@ class MotionTest(unittest.TestCase):
              patch.object(controller, 'SkillExecutor', Executor), \
              patch.object(controller.FrameScene, 'capture_video', lambda self: None):
             result = controller.run_episode(1, Monitor(), Path(d), initial_disturbance=False,
-                sample_every=1, slip_every=every, max_recoveries=budget, rotate_after_lift=target=='align_held_x')
+                sample_every=1, continuous=False, slip_every=every, max_recoveries=budget, rotate_after_lift=target=='align_held_x')
             self.assertNotIn('error', result)
             for obs in result['observations']:
                 if obs['action']['type'] == 'skill_in_progress':

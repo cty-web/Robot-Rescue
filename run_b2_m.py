@@ -12,7 +12,7 @@ from gripper_release import add_release_argument, load_release
 from observation_policy import METHODS, continuous_monitoring
 
 ROOT = Path(__file__).resolve().parent
-SNAPSHOT = ROOT / '技能快照/B2_M_20261229_giver_retreat_v1'
+SNAPSHOT = ROOT / '技能快照/B2_M_20261229_wrist_guard_v2'
 
 
 def check_skills():
