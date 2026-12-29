@@ -1,0 +1,144 @@
+{
+  "commit": "ec908d2",
+  "sample_every": 100,
+  "check_every": 400,
+  "assigned": 10,
+  "completed": 10,
+  "successes": 7,
+  "task_success_rate": 0.7,
+  "disturbance_summary": {
+    "scored": 9,
+    "detected": 6,
+    "type_correct": 6,
+    "detection_rate": 0.6666666666666666,
+    "type_accuracy": 0.6666666666666666,
+    "type_accuracy_given_detection": 1.0,
+    "normal": 0,
+    "false_alarm_rate": null,
+    "not_triggered": 1,
+    "no_observation": 0,
+    "missing_log": 0
+  },
+  "runs": [
+    {
+      "method": "M",
+      "seed": 1,
+      "task_success": true,
+      "disturbance_metrics": {
+        "status": "scored",
+        "detected": false,
+        "type_correct": false,
+        "first_detection_step": null
+      },
+      "result": "M/seed_1/result.json"
+    },
+    {
+      "method": "M",
+      "seed": 2,
+      "task_success": true,
+      "disturbance_metrics": {
+        "status": "scored",
+        "detected": false,
+        "type_correct": false,
+        "first_detection_step": null
+      },
+      "result": "M/seed_2/result.json"
+    },
+    {
+      "method": "M",
+      "seed": 3,
+      "task_success": true,
+      "disturbance_metrics": {
+        "status": "scored",
+        "detected": true,
+        "type_correct": true,
+        "first_detection_step": 1600
+      },
+      "result": "M/seed_3/result.json"
+    },
+    {
+      "method": "M",
+      "seed": 4,
+      "task_success": true,
+      "disturbance_metrics": {
+        "status": "scored",
+        "detected": true,
+        "type_correct": true,
+        "first_detection_step": 3600
+      },
+      "result": "M/seed_4/result.json"
+    },
+    {
+      "method": "M",
+      "seed": 5,
+      "task_success": true,
+      "disturbance_metrics": {
+        "status": "scored",
+        "detected": true,
+        "type_correct": true,
+        "first_detection_step": 4400
+      },
+      "result": "M/seed_5/result.json"
+    },
+    {
+      "method": "M",
+      "seed": 6,
+      "task_success": true,
+      "disturbance_metrics": {
+        "status": "scored",
+        "detected": false,
+        "type_correct": false,
+        "first_detection_step": null
+      },
+      "result": "M/seed_6/result.json"
+    },
+    {
+      "method": "M",
+      "seed": 7,
+      "task_success": false,
+      "disturbance_metrics": {
+        "status": "not_triggered",
+        "detected": null,
+        "type_correct": null,
+        "first_detection_step": null
+      },
+      "result": "M/seed_7/result.json"
+    },
+    {
+      "method": "M",
+      "seed": 8,
+      "task_success": false,
+      "disturbance_metrics": {
+        "status": "scored",
+        "detected": true,
+        "type_correct": true,
+        "first_detection_step": 1600
+      },
+      "result": "M/seed_8/result.json"
+    },
+    {
+      "method": "M",
+      "seed": 9,
+      "task_success": false,
+      "disturbance_metrics": {
+        "status": "scored",
+        "detected": true,
+        "type_correct": true,
+        "first_detection_step": 1600
+      },
+      "result": "M/seed_9/result.json"
+    },
+    {
+      "method": "M",
+      "seed": 10,
+      "task_success": true,
+      "disturbance_metrics": {
+        "status": "scored",
+        "detected": true,
+        "type_correct": true,
+        "first_detection_step": 2800
+      },
+      "result": "M/seed_10/result.json"
+    }
+  ]
+}

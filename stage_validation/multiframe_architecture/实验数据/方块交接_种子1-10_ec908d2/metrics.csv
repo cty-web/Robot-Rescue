@@ -1,0 +1,11 @@
+﻿seed,task_success,detected,type_correct,group,status,first_detection_step,triggers,recoveries,stop_reason,checks,steps
+1,True,False,False,G3,scored,,1,2,stages_completed,30,12000
+2,True,False,False,G1,scored,,1,1,stages_completed,17,6800
+3,True,True,True,G1,scored,1600,1,1,stages_completed,20,8000
+4,True,True,True,G2,scored,3600,1,0,stages_completed,13,5200
+5,True,True,True,G2,scored,4400,1,0,stages_completed,14,5600
+6,True,False,False,G3,scored,,1,1,stages_completed,20,8000
+7,False,,,G1,not_triggered,,0,1,task_failed,6,2400
+8,False,True,True,G1,scored,1600,1,2,task_failed,21,8400
+9,False,True,True,G1,scored,1600,1,1,task_failed,18,7200
+10,True,True,True,G2,scored,2800,1,1,stages_completed,17,6800
